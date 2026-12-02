@@ -21,7 +21,44 @@ app.set('trust proxy', 1);
 // ─── Security & Performance Middleware ───────────────────────
 app.use(
   helmet({
-    contentSecurityPolicy: false,
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: [
+          "'self'",
+          "'unsafe-inline'",
+          'https://accounts.google.com',
+          'https://unpkg.com',
+        ],
+        styleSrc: [
+          "'self'",
+          "'unsafe-inline'",
+          'https://accounts.google.com',
+          'https://unpkg.com',
+        ],
+        imgSrc: [
+          "'self'",
+          'data:',
+          'blob:',
+          'https://*.tile.openstreetmap.org',
+          'https://res.cloudinary.com',
+          'https://images.unsplash.com',
+          'https://api.dicebear.com',
+          'https://lh3.googleusercontent.com',
+        ],
+        connectSrc: [
+          "'self'",
+          'https://accounts.google.com',
+          'https://api.cloudinary.com',
+          'https://router.project-osrm.org',
+        ],
+        fontSrc: ["'self'", 'data:'],
+        frameSrc: ["'self'", 'https://accounts.google.com'],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+      },
+    },
     crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
     crossOriginResourcePolicy: { policy: 'cross-origin' },
   })

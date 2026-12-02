@@ -9,11 +9,17 @@ const {
   logout,
 } = require('../controllers/authController');
 const { protect } = require('../middleware/auth');
+const { validate } = require('../middleware/validate');
+const {
+  registerSchema,
+  loginSchema,
+  googleAuthSchema,
+} = require('../validators/schemas');
 
 router.get('/config', getAuthConfig);
-router.post('/register', register);
-router.post('/login', login);
-router.post('/google', googleAuth);
+router.post('/register', validate(registerSchema), register);
+router.post('/login', validate(loginSchema), login);
+router.post('/google', validate(googleAuthSchema), googleAuth);
 router.get('/me', protect, getMe);
 router.post('/logout', logout);
 
