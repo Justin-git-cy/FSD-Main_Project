@@ -12,14 +12,17 @@ import {
   Compass,
   Copy,
   Download,
+  HardDriveDownload,
   MapPin,
   ShieldAlert,
   Sparkles,
   Trash2,
+  WifiOff,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { getPreferences, getWeather } from '../utils/storage';
 import { downloadGpxFile } from '../utils/gpx';
+import { getOfflineDossier, saveDossierOffline } from '../utils/offlineDossiers';
 import { calculateDistance, getActiveWeatherWarning } from '../utils/scoring';
 import {
   useDeleteLocationMutation,
@@ -55,17 +58,35 @@ export default function LocationDetail() {
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
   const [reviewStatus, setReviewStatus] = useState({ type: '', message: '' });
+  const [offlineRecord, setOfflineRecord] = useState(null);
+  const [savedOffline, setSavedOffline] = useState(false);
 
   const {
-    data: location,
+    data: liveLocation,
     isLoading: loading,
     error: queryError,
     refetch,
   } = useLocation(id);
 
-  const resolvedLocId = location?._id || location?.id;
+  const resolvedLocId = liveLocation?._id || liveLocation?.id;
   const { data: nearbySpots = [] } = useNearbyLocations(resolvedLocId, { maxKm: 80, limit: 3 });
-  const { data: reviews = [] } = useLocationReviews(resolvedLocId);
+  const { data: liveReviews = [] } = useLocationReviews(resolvedLocId);
+
+  useEffect(() => {
+    let active = true;
+    getOfflineDossier(id).then((rec) => {
+      if (!active) return;
+      setOfflineRecord(rec);
+      setSavedOffline(Boolean(rec));
+    });
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  const location = liveLocation || (queryError ? offlineRecord?.location : null);
+  const reviews = liveLocation ? liveReviews : offlineRecord?.reviews || [];
+  const isUsingOfflineCache = Boolean(!liveLocation && queryError && offlineRecord?.location);
 
   const upvoteMutation = useUpvoteMutation();
   const verifyMutation = useVerifyMutation();
@@ -73,7 +94,7 @@ export default function LocationDetail() {
   const reviewMutation = useReviewMutation();
   const deleteReviewMutation = useDeleteReviewMutation();
 
-  const loadError = queryError && queryError.status !== 404
+  const loadError = !location && queryError && queryError.status !== 404
     ? queryError.message || 'Unable to load location dossier.'
     : '';
 
@@ -314,6 +335,17 @@ export default function LocationDetail() {
                   <span>View on Atlas Map</span>
                   <ArrowUpRight size={16} className="vp-btn-arrow" aria-hidden="true" />
                 </Link>
+                <button
+                  type="button"
+                  className="vp-btn-outline-light"
+                  onClick={async () => {
+                    const ok = await saveDossierOffline(location, reviews);
+                    if (ok) setSavedOffline(true);
+                  }}
+                >
+                  <HardDriveDownload size={15} aria-hidden="true" />
+                  <span>{savedOffline ? 'Cached Offline' : 'Save Offline'}</span>
+                </button>
                 {location.trailGeometry?.coordinates?.length >= 2 && (
                   <button
                     type="button"
@@ -357,6 +389,12 @@ export default function LocationDetail() {
               <span className="vp-eyebrow-dot" /> 01 / Route Overview
             </span>
             <h2 className="vp-section-title">Field Notes &amp; Terrain</h2>
+            {isUsingOfflineCache && (
+              <div className="vp-alert vp-alert--warn" style={{ marginTop: 12 }} role="status">
+                <WifiOff size={16} aria-hidden="true" />
+                <span>Offline cached dossier ({new Date(offlineRecord.savedAt).toLocaleDateString()}). Live updates resume when reconnected.</span>
+              </div>
+            )}
             <p className="vp-dossier-lead" style={{ marginTop: 14 }}>{location.description}</p>
             <TrailMetaBadges trailMeta={location.trailMeta} />
 

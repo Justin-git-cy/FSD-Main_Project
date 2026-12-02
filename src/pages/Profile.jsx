@@ -24,6 +24,7 @@ import {
   useVerifyMutation,
 } from '../hooks/useViewPointQueries';
 import { useReveal } from '../engine';
+import { listOfflineDossierIds } from '../utils/offlineDossiers';
 import StarRating from '../components/StarRating';
 import PhotoUploader from '../components/PhotoUploader';
 import './Profile.css';
@@ -50,6 +51,11 @@ export default function Profile() {
   const [bioText, setBioText] = useState('');
   const [validationError, setValidationError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [offlineIds, setOfflineIds] = useState([]);
+
+  useEffect(() => {
+    listOfflineDossierIds().then(setOfflineIds).catch(() => {});
+  }, [savedLocations.length]);
 
   useEffect(() => {
     if (user) {
@@ -373,6 +379,9 @@ export default function Profile() {
                       <div>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
                           <span className="vp-badge vp-badge--category">{loc.categoryName}</span>
+                          {offlineIds.includes(loc.id) && (
+                            <span className="vp-badge vp-badge--verified">Available Offline</span>
+                          )}
                           <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--vp-muted)' }}>
                             ★ {loc.rating == null ? 'New' : Number(loc.rating).toFixed(1)} · {loc.bestSeason}
                           </span>

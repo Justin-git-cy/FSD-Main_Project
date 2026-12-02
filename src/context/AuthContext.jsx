@@ -1,6 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { apiRequest } from '../utils/api';
-import { cachePreferencesLocally, toggleSavedLocation as apiToggleSaved } from '../utils/storage';
+import {
+  cachePreferencesLocally,
+  fetchLocationById,
+  fetchReviewsForLocation,
+  toggleSavedLocation as apiToggleSaved,
+} from '../utils/storage';
+import { removeOfflineDossier, saveDossierOffline } from '../utils/offlineDossiers';
 
 const AuthContext = createContext();
 
@@ -20,6 +26,9 @@ const normalizeUser = (u) => {
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine !== false : true
+  );
   const [theme, setTheme] = useState(() => {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
     return saved === 'dark' || saved === 'light' ? saved : 'light';
@@ -69,8 +78,17 @@ export const AuthProvider = ({ children }) => {
     const handleExpired = () => {
       setUser(null);
     };
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+
     window.addEventListener('authExpired', handleExpired);
-    return () => window.removeEventListener('authExpired', handleExpired);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('authExpired', handleExpired);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
   }, [refreshUser]);
 
   const loginWithCredentials = async (identifier, password) => {
@@ -126,6 +144,17 @@ export const AuthProvider = ({ children }) => {
           }
         : prev
     );
+
+    if (data?.saved) {
+      Promise.all([fetchLocationById(locationId), fetchReviewsForLocation(locationId)])
+        .then(([loc, revs]) => {
+          if (loc) saveDossierOffline(loc, revs);
+        })
+        .catch(() => {});
+    } else {
+      removeOfflineDossier(locationId).catch(() => {});
+    }
+
     return data;
   };
 
@@ -142,6 +171,7 @@ export const AuthProvider = ({ children }) => {
       value={{
         user,
         authLoading,
+        isOnline,
         theme,
         loginWithCredentials,
         registerAccount,
