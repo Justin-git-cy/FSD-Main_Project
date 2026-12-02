@@ -138,6 +138,7 @@ exports.createLocation = asyncHandler(async (req, res) => {
     seasonalSuitability,
     weatherWarnings,
     trailMeta,
+    trailGeometry,
   } = req.body;
 
   if (!name || !name.trim()) throw new ApiError(400, 'Location name is required');
@@ -182,6 +183,7 @@ exports.createLocation = asyncHandler(async (req, res) => {
     seasonalSuitability: seasonalSuitability || { summer: 0.5, monsoon: 0.5, winter: 0.9 },
     weatherWarnings: weatherWarnings || {},
     ...(trailMeta ? { trailMeta } : {}),
+    ...(trailGeometry ? { trailGeometry } : {}),
     createdBy: req.user._id,
     verificationStatus: canAutoVerify ? 'verified' : 'pending',
     rating: null,
@@ -229,6 +231,7 @@ exports.updateLocation = asyncHandler(async (req, res) => {
     'seasonalSuitability',
     'weatherWarnings',
     'trailMeta',
+    'trailGeometry',
   ];
   for (const field of updatable) {
     if (req.body[field] !== undefined) {

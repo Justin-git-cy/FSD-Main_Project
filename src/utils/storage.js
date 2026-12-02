@@ -81,6 +81,7 @@ export const normalizeLocation = (loc) => {
     },
     weatherWarnings: loc.weatherWarnings || {},
     trailMeta: loc.trailMeta || null,
+    trailGeometry: loc.trailGeometry?.coordinates?.length >= 2 ? loc.trailGeometry : null,
   };
 };
 

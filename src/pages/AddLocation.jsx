@@ -11,6 +11,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext';
 import { addLocation, fetchCategories } from '../utils/storage';
+import { parseGpxToGeoJson } from '../utils/gpx';
 import FieldMap from '../components/map/FieldMap';
 import PhotoUploader from '../components/PhotoUploader';
 import './AddLocation.css';
@@ -53,6 +54,8 @@ export default function AddLocation() {
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [trailGeometry, setTrailGeometry] = useState(null);
+  const [gpxError, setGpxError] = useState('');
 
   useEffect(() => {
     fetchCategories()
@@ -159,6 +162,7 @@ export default function AddLocation() {
       },
       weatherWarnings,
       trailMeta,
+      ...(trailGeometry ? { trailGeometry } : {}),
     };
 
     try {
@@ -560,6 +564,46 @@ export default function AddLocation() {
                   Drinking water available on site
                 </label>
               </div>
+
+              <div className="vp-field">
+                <label htmlFor="meta-gpx" className="vp-label">Optional Hiking Path (.gpx file)</label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                  <input
+                    id="meta-gpx"
+                    type="file"
+                    accept=".gpx,application/gpx+xml,text/xml"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setGpxError('');
+                      try {
+                        const text = await file.text();
+                        const geo = parseGpxToGeoJson(text);
+                        setTrailGeometry(geo);
+                        const [firstLng, firstLat] = geo.coordinates[0];
+                        setFormData((prev) => ({
+                          ...prev,
+                          lat: firstLat.toFixed(4),
+                          lng: firstLng.toFixed(4),
+                        }));
+                      } catch (err) {
+                        setGpxError(err.message || 'Invalid GPX file');
+                      }
+                    }}
+                  />
+                  {trailGeometry && (
+                    <button
+                      type="button"
+                      className="vp-btn-secondary"
+                      style={{ minHeight: 30, padding: '3px 10px', fontSize: 12 }}
+                      onClick={() => setTrailGeometry(null)}
+                    >
+                      Clear GPX ({trailGeometry.coordinates.length} pts)
+                    </button>
+                  )}
+                </div>
+                {gpxError && <span className="vp-error-text">{gpxError}</span>}
+              </div>
             </div>
 
             {submitError && (
@@ -601,6 +645,7 @@ export default function AddLocation() {
                 zoom={10}
                 className="vp-pin-map"
                 pinPosition={pinPosition}
+                trailGeometry={trailGeometry}
                 onMapClick={handleMapClick}
                 onMapReady={(map) => {
                   mapInstanceRef.current = map;

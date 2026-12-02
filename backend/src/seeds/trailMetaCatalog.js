@@ -137,4 +137,44 @@ const BANGALORE_TRAIL_META = {
   },
 };
 
-module.exports = { BANGALORE_TRAIL_META };
+const BANGALORE_TRAIL_GEOMETRY = {
+  'Savandurga Monolith Trek': {
+    type: 'LineString',
+    coordinates: [
+      [77.2912, 12.9118],
+      [77.2921, 12.9134],
+      [77.2929, 12.9146],
+      [77.2936, 12.9157],
+    ],
+  },
+  'Skandagiri Night Trek': {
+    type: 'LineString',
+    coordinates: [
+      [77.6768, 13.4125],
+      [77.6789, 13.4148],
+      [77.6806, 13.4164],
+      [77.6822, 13.4178],
+    ],
+  },
+  'Makalidurga Railway Trek': {
+    type: 'LineString',
+    coordinates: [
+      [77.4981, 13.4244],
+      [77.4998, 13.4262],
+      [77.5014, 13.4278],
+      [77.5028, 13.4289],
+    ],
+  },
+  'Turahalli Forest Bouldering': {
+    type: 'LineString',
+    coordinates: [
+      [77.5315, 12.8714],
+      [77.5328, 12.8726],
+      [77.5342, 12.8732],
+      [77.5354, 12.8719],
+      [77.5315, 12.8714],
+    ],
+  },
+};
+
+module.exports = { BANGALORE_TRAIL_META, BANGALORE_TRAIL_GEOMETRY };

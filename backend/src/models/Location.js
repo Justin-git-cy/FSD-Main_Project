@@ -112,6 +112,17 @@ const locationSchema = new mongoose.Schema(
       parkingAvailable: { type: Boolean, default: true },
       waterSource: { type: Boolean, default: false },
     },
+    trailGeometry: {
+      type: {
+        type: String,
+        enum: ['LineString'],
+        default: undefined,
+      },
+      coordinates: {
+        type: [[Number]], // [[lng, lat], ...]
+        default: undefined,
+      },
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

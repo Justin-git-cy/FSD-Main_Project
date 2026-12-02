@@ -64,6 +64,7 @@ export default function Explore() {
   const markersRef = useRef({});
   const userMarkerRef = useRef(null);
   const routeLayerRef = useRef(null);
+  const trailPathLayerRef = useRef(null);
   const [userOrigin, setUserOrigin] = useState(() => ({
     ...getPreferences().currentLocation,
     source: 'saved',
@@ -239,6 +240,26 @@ export default function Explore() {
 
     return () => controller.abort();
   }, [selectedLoc, userOrigin, mapInstanceRef, L]);
+
+  // Draw optional GPX/GeoJSON hiking trail path for selected location
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (trailPathLayerRef.current && map) {
+      map.removeLayer(trailPathLayerRef.current);
+      trailPathLayerRef.current = null;
+    }
+
+    const coords = selectedLoc?.trailGeometry?.coordinates;
+    if (!map || !Array.isArray(coords) || coords.length < 2) return;
+
+    const latLngs = coords.map(([lng, lat]) => [lat, lng]);
+    trailPathLayerRef.current = L.polyline(latLngs, {
+      color: '#da805d',
+      weight: 4,
+      opacity: 0.94,
+      dashArray: '6, 6',
+    }).addTo(map);
+  }, [selectedLoc, mapInstanceRef, L]);
 
   // Refresh map size when toggling mobile view
   useEffect(() => {

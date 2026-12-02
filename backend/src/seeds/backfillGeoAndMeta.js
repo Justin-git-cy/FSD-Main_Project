@@ -8,7 +8,7 @@ require('dotenv').config();
 const mongoose = require('mongoose');
 const connectDB = require('../config/db');
 const { Location } = require('../models');
-const { BANGALORE_TRAIL_META } = require('./trailMetaCatalog');
+const { BANGALORE_TRAIL_META, BANGALORE_TRAIL_GEOMETRY } = require('./trailMetaCatalog');
 
 const runBackfill = async () => {
   try {
@@ -30,6 +30,12 @@ const runBackfill = async () => {
       const catalogMeta = BANGALORE_TRAIL_META[loc.name];
       if (catalogMeta && (!loc.trailMeta || !loc.trailMeta.distanceKm)) {
         loc.trailMeta = catalogMeta;
+        dirty = true;
+      }
+
+      const catalogGeo = BANGALORE_TRAIL_GEOMETRY[loc.name];
+      if (catalogGeo && (!loc.trailGeometry || !loc.trailGeometry.coordinates?.length)) {
+        loc.trailGeometry = catalogGeo;
         dirty = true;
       }
 

@@ -11,6 +11,7 @@ import {
   CheckCircle,
   Compass,
   Copy,
+  Download,
   MapPin,
   ShieldAlert,
   Sparkles,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { getPreferences, getWeather } from '../utils/storage';
+import { downloadGpxFile } from '../utils/gpx';
 import { calculateDistance, getActiveWeatherWarning } from '../utils/scoring';
 import {
   useDeleteLocationMutation,
@@ -312,6 +314,16 @@ export default function LocationDetail() {
                   <span>View on Atlas Map</span>
                   <ArrowUpRight size={16} className="vp-btn-arrow" aria-hidden="true" />
                 </Link>
+                {location.trailGeometry?.coordinates?.length >= 2 && (
+                  <button
+                    type="button"
+                    className="vp-btn-outline-light"
+                    onClick={() => downloadGpxFile(location.name, location.trailGeometry)}
+                  >
+                    <Download size={15} aria-hidden="true" />
+                    <span>Download GPX</span>
+                  </button>
+                )}
                 {location.verificationStatus === 'pending' &&
                   ['Pathfinder', 'Admin'].includes(user?.role) && (
                     <button type="button" className="vp-btn-outline-light" onClick={handleVerify}>
@@ -412,6 +424,7 @@ export default function LocationDetail() {
                 zoom={13}
                 className="vp-dossier-minimap"
                 pinPosition={{ lat: location.lat, lng: location.lng }}
+                trailGeometry={location.trailGeometry}
               />
               <div style={{ marginTop: 12, display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--vp-muted)' }}>
                 <span>Lat {location.lat.toFixed(4)}</span>

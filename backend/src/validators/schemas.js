@@ -132,6 +132,22 @@ const trailMetaSchema = z
   })
   .optional();
 
+const trailGeometrySchema = z
+  .object({
+    type: z.literal('LineString'),
+    coordinates: z
+      .array(
+        z.tuple([
+          z.coerce.number().min(-180).max(180),
+          z.coerce.number().min(-90).max(90),
+        ])
+      )
+      .min(2, 'Trail path requires at least 2 coordinates')
+      .max(2000, 'Trail path cannot exceed 2000 points'),
+  })
+  .optional()
+  .nullable();
+
 const createLocationSchema = {
   body: z.object({
     name: z.string().trim().min(1, 'Location name is required').max(120),
@@ -146,6 +162,7 @@ const createLocationSchema = {
     seasonalSuitability: seasonalSuitabilitySchema.optional(),
     weatherWarnings: weatherWarningsSchema,
     trailMeta: trailMetaSchema,
+    trailGeometry: trailGeometrySchema,
   }),
 };
 
@@ -162,6 +179,7 @@ const updateLocationSchema = {
       seasonalSuitability: seasonalSuitabilitySchema.optional(),
       weatherWarnings: weatherWarningsSchema,
       trailMeta: trailMetaSchema,
+      trailGeometry: trailGeometrySchema,
     })
     .refine((obj) => Object.keys(obj).length > 0, {
       message: 'No valid update fields supplied',
