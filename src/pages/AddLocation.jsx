@@ -12,6 +12,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext';
 import { addLocation, fetchCategories } from '../utils/storage';
 import FieldMap from '../components/map/FieldMap';
+import PhotoUploader from '../components/PhotoUploader';
 import './AddLocation.css';
 
 const DEFAULT_IMG =
@@ -31,7 +32,7 @@ export default function AddLocation() {
     description: '',
     lat: '12.9716',
     lng: '77.5946',
-    imageUrl: '',
+    images: [],
     bestSeason: 'Winter',
     summerSuitability: '0.6',
     monsoonSuitability: '0.5',
@@ -129,7 +130,7 @@ export default function AddLocation() {
       description: formData.description.trim(),
       lat: parseFloat(formData.lat),
       lng: parseFloat(formData.lng),
-      images: formData.imageUrl.trim() ? [formData.imageUrl.trim()] : [],
+      images: formData.images,
       bestSeason: formData.bestSeason,
       seasonalSuitability: {
         summer: parseFloat(formData.summerSuitability),
@@ -335,15 +336,12 @@ export default function AddLocation() {
 
               <div className="vp-form-row-2">
                 <div className="vp-field">
-                  <label htmlFor="loc-img" className="vp-label">Photo URL (Optional)</label>
-                  <input
-                    id="loc-img"
-                    type="url"
-                    name="imageUrl"
-                    className="vp-input"
-                    value={formData.imageUrl}
-                    onChange={handleChange}
-                    placeholder="https://images.unsplash.com/..."
+                  <PhotoUploader
+                    value={formData.images}
+                    onChange={(nextImages) => setFormData((prev) => ({ ...prev, images: nextImages }))}
+                    maxFiles={5}
+                    scope="trail"
+                    label="Trail Photos"
                   />
                 </div>
                 <div className="vp-field">
@@ -501,7 +499,7 @@ export default function AddLocation() {
                 <PlusCircle size={13} aria-hidden="true" /> Live Card Preview
               </span>
               <div className="vp-preview-card" style={{ marginTop: 12 }}>
-                <img src={formData.imageUrl.trim() || DEFAULT_IMG} alt="Preview" />
+                <img src={formData.images[0] || DEFAULT_IMG} alt="Preview" />
                 <div className="vp-preview-body">
                   <div style={{ display: 'flex', gap: 6 }}>
                     <span className="vp-badge vp-badge--category">

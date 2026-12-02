@@ -25,6 +25,7 @@ import {
 } from '../hooks/useViewPointQueries';
 import { useReveal } from '../engine';
 import StarRating from '../components/StarRating';
+import PhotoUploader from '../components/PhotoUploader';
 import './Profile.css';
 
 export default function Profile() {
@@ -285,13 +286,12 @@ export default function Profile() {
                 </div>
               </div>
               <div className="vp-field">
-                <label htmlFor="prof-avatar" className="vp-label">Avatar URL</label>
-                <input
-                  id="prof-avatar"
-                  type="url"
-                  className="vp-input"
+                <PhotoUploader
                   value={avatar}
-                  onChange={(e) => setAvatar(e.target.value)}
+                  onChange={setAvatar}
+                  maxFiles={1}
+                  scope="avatar"
+                  label="Explorer Avatar"
                 />
               </div>
               <div className="vp-field">
