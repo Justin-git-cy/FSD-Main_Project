@@ -1,4 +1,5 @@
 import React from 'react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import {
@@ -16,10 +17,10 @@ import {
 import { AuthProvider } from './context/AuthContext';
 import Navbar from './components/Navbar';
 
-jest.mock('./engine', () => ({
+vi.mock('./engine', () => ({
   onScroll: () => () => {},
-  startScroll: jest.fn(),
-  stopScroll: jest.fn(),
+  startScroll: vi.fn(),
+  stopScroll: vi.fn(),
 }));
 
 const SAMPLE_SAVANDURGA = normalizeLocation({
@@ -61,7 +62,7 @@ const SAMPLE_RUINS = normalizeLocation({
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
-  global.fetch = jest.fn((url) => {
+  global.fetch = vi.fn((url) => {
     if (String(url).includes('/auth/me')) {
       return Promise.resolve({
         ok: false,
@@ -81,7 +82,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe('ViewPoint Functional Verification Suite', () => {
@@ -189,7 +190,7 @@ describe('ViewPoint Functional Verification Suite', () => {
       buildGoogleMapsDirectionsUrl({ lat: 12.97, lng: 77.6 }, { lat: 12.91, lng: 77.29 })
     ).toContain('origin=12.97,77.6&destination=12.91,77.29');
 
-    global.fetch = jest.fn(() =>
+    global.fetch = vi.fn(() =>
       Promise.resolve({
         ok: true,
         json: () =>
@@ -225,7 +226,7 @@ describe('ViewPoint Functional Verification Suite', () => {
     expect(route.coords[0]).toEqual([12.97, 77.6]);
     expect(route.steps).toHaveLength(2);
 
-    global.fetch = jest.fn(() => Promise.reject(new Error('offline')));
+    global.fetch = vi.fn(() => Promise.reject(new Error('offline')));
     const fallback = await fetchRoadRoute({ lat: 12.97, lng: 77.6 }, { lat: 12.91, lng: 77.29 });
     expect(fallback.isFallback).toBe(true);
     expect(fallback.coords).toHaveLength(2);

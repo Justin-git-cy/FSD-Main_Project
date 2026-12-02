@@ -2,7 +2,6 @@
   "name": "view-point",
   "version": "0.1.0",
   "private": true,
-  "proxy": "http://localhost:5000",
   "dependencies": {
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.9.1",
@@ -13,24 +12,17 @@
     "lucide-react": "^1.33.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "react-router-dom": "^6.30.1",
-    "react-scripts": "5.0.1",
-    "web-vitals": "^2.1.4"
+    "react-router-dom": "^6.30.1"
   },
   "scripts": {
-    "start": "react-scripts start",
-    "client": "react-scripts start",
+    "start": "vite",
+    "client": "vite",
     "server": "npm run dev --prefix backend",
     "dev": "concurrently -n \"CLIENT,SERVER\" -c \"cyan,green\" \"npm run client\" \"npm run server\"",
-    "build": "react-scripts build",
-    "test": "react-scripts test",
-    "eject": "react-scripts eject"
-  },
-  "eslintConfig": {
-    "extends": [
-      "react-app",
-      "react-app/jest"
-    ]
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "browserslist": {
     "production": [
@@ -45,7 +37,11 @@
     ]
   },
   "devDependencies": {
+    "@vitejs/plugin-react": "^4.7.0",
     "concurrently": "^10.0.7",
-    "playwright": "^1.65.1"
+    "jsdom": "^26.1.0",
+    "playwright": "^1.65.1",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7"
   }
 }

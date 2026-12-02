@@ -1,7 +1,5 @@
-// Backend REST API base URL
-export const API_BASE =
-  process.env.REACT_APP_API_URL ||
-  (process.env.NODE_ENV === 'production' ? '/api' : 'http://localhost:5000/api');
+// Backend REST API base URL (defaults to '/api' via Vite proxy in dev and same-origin in prod)
+export const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
 // Purge any legacy token left over from earlier client-storage auth versions
 try {
