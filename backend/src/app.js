@@ -122,9 +122,12 @@ app.get('/api/health', (_req, res) => {
 app.use('/api', csrfOriginCheck);
 app.use('/api', routes);
 
-// ─── Production Frontend Static Serving ──────────────────────
+// ─── Production / E2E Frontend Static Serving ────────────────
 const clientBuildDir = path.resolve(__dirname, '../../build');
-if (config.nodeEnv === 'production' && fs.existsSync(clientBuildDir)) {
+if (
+  (config.nodeEnv === 'production' || process.env.SERVE_CLIENT_BUILD === 'true') &&
+  fs.existsSync(clientBuildDir)
+) {
   app.use(express.static(clientBuildDir));
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();

@@ -39,6 +39,7 @@
     ]
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@vitejs/plugin-react": "^4.7.0",
     "concurrently": "^10.0.7",
     "jsdom": "^26.1.0",

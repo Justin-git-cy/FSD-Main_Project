@@ -16,6 +16,9 @@ import {
 } from './utils/routing';
 import { AuthProvider } from './context/AuthContext';
 import Navbar from './components/Navbar';
+import StarRating from './components/StarRating';
+import TrailMetaBadges from './components/TrailMetaBadges';
+import { exportGeoJsonToGpx, parseGpxToGeoJson } from './utils/gpx';
 
 vi.mock('./engine', () => ({
   onScroll: () => () => {},
@@ -225,5 +228,52 @@ describe('ViewPoint Functional Verification Suite', () => {
     const fallback = await fetchRoadRoute({ lat: 12.97, lng: 77.6 }, { lat: 12.91, lng: 77.29 });
     expect(fallback.isFallback).toBe(true);
     expect(fallback.coords).toHaveLength(2);
+  });
+
+  test('StarRating displays "New" when rating is null instead of synthetic 4.0', () => {
+    render(<StarRating rating={null} />);
+    expect(screen.getByText('New')).toBeInTheDocument();
+    expect(screen.getByLabelText('Not yet rated')).toBeInTheDocument();
+  });
+
+  test('TrailMetaBadges renders Karnataka Aranya Vihara permit link and trail telemetry', () => {
+    render(
+      <TrailMetaBadges
+        trailMeta={{
+          distanceKm: 4.5,
+          elevationGainM: 420,
+          durationHours: 3.5,
+          permitRequired: 'aranya-vihara',
+          permitUrl: 'https://aranyavihara.karnataka.gov.in/',
+          entryTimings: '06:00 AM – 09:30 AM',
+          parkingAvailable: true,
+          waterSource: false,
+        }}
+      />
+    );
+
+    expect(screen.getByText('4.5 km')).toBeInTheDocument();
+    expect(screen.getByText('+420 m gain')).toBeInTheDocument();
+    const permitLink = screen.getByRole('link', { name: /Aranya Vihara Forest Permit Required/i });
+    expect(permitLink).toHaveAttribute('href', 'https://aranyavihara.karnataka.gov.in/');
+  });
+
+  test('GPX parser and exporter round-trip trackpoints cleanly into GeoJSON LineString', () => {
+    const sampleGeo = {
+      type: 'LineString',
+      coordinates: [
+        [77.2912, 12.9118],
+        [77.2925, 12.9136],
+        [77.2936, 12.9157],
+      ],
+    };
+    const gpxXml = exportGeoJsonToGpx('Savandurga Monolith', sampleGeo);
+    expect(gpxXml).toContain('<gpx version="1.1"');
+    expect(gpxXml).toContain('<trkpt lat="12.9118" lon="77.2912">');
+
+    const parsed = parseGpxToGeoJson(gpxXml);
+    expect(parsed.type).toBe('LineString');
+    expect(parsed.coordinates).toHaveLength(3);
+    expect(parsed.coordinates[0]).toEqual([77.2912, 12.9118]);
   });
 });
