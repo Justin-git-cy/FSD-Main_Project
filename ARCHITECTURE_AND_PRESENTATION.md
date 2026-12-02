@@ -62,7 +62,7 @@ flowchart LR
 | Layer | Technologies | Purpose |
 | :--- | :--- | :--- |
 | **Frontend** | React 19, React Router v6, GSAP + Lenis, Lucide Icons | Single-page application, smooth choreography, responsive UI |
-| **Mapping** | Leaflet.js 1.9, OpenStreetMap | Interactive pin exploration, click-to-pin coordinate picker, radius circle visualization |
+| **Mapping & Routing** | Leaflet.js 1.9, OpenStreetMap, OSRM | Interactive pin exploration, live browser GPS marker, map-click origin picker, driving road polyline + turn-by-turn steps, Google Maps handoff |
 | **Backend** | Node.js, Express 4 | Modular REST API (Routes → Middleware → Controllers → Models) |
 | **Database** | MongoDB Atlas, Mongoose 8 | Cloud NoSQL storage with schema validation, virtuals, and geospatial/text indexes |
 | **Authentication** | Google Identity Services (`google-auth-library`), JWT, `bcryptjs`, `cookie-parser` | Google OAuth 2.0 sign-in, salted password hashing (12 rounds), stateless JWT + `httpOnly` cookie |
@@ -248,7 +248,7 @@ $$\text{Score} = \text{clamp}_{0..100}\big(\text{Proximity} + \text{Difficulty} 
 | Route | Page | Core Functionality |
 | :--- | :--- | :--- |
 | `/` | **Home** | Editorial hero, 3-act scroll-choreographed field story, live verified discoveries, interactive weather planner, community telemetry |
-| `/explore` | **Field Atlas** | Split-screen Leaflet map + searchable/filterable list, category pins, distance from GPS, overlay card with upvote/save/verify |
+| `/explore` | **Field Atlas** | Split-screen Leaflet map + searchable/filterable list, live GPS auto-detection, click-map origin pinning, OSRM road route polyline + ETA + turn-by-turn steps, Google Maps handoff, upvote/save/verify |
 | `/location/:id` | **Location Dossier** | Photo gallery, GPS copy, mini-map, seasonal suitability meters, active weather advisories, nearby spots, community reviews CRUD |
 | `/recommendations` | **For You** | Circular SVG match-score rings, 4-bar score breakdown (Proximity, Difficulty, Category, Season), safety alerts |
 | `/trending` | **Trending Registry** | Top-3 podium + filterable/sortable directory of verified Bangalore spots |
@@ -282,7 +282,8 @@ FSD-Main_Project/
 │   ├── utils/
 │   │   ├── api.js                  # Authenticated fetch client + error handling
 │   │   ├── storage.js              # Pure REST API service (zero mock data)
-│   │   └── scoring.js              # Haversine + climate-weighted recommendation engine
+│   │   ├── scoring.js              # Haversine + climate-weighted recommendation engine
+│   │   └── routing.js              # OSRM road routing, turn-by-turn steps, Google Maps deep link
 │   ├── components/                 # Navbar, WeatherSimulator, Footer, StarRating
 │   ├── pages/                      # Home, Explore, LocationDetail, Recommendations,
 │   │                               # Trending, AddLocation, Profile, Settings, Preferences, Login
@@ -331,7 +332,7 @@ FSD-Main_Project/
 ### Slide 8 — Live Demo Script (2–3 Minutes)
 1. **Home & Live Weather:** Show live Bengaluru weather bar and verified trail telemetry from MongoDB.
 2. **Sign In:** Show Google OAuth button + Email/Password Sign In / Sign Up.
-3. **Explore Map:** Filter by category, click a pin, bookmark a spot, toggle upvote, open full dossier.
+3. **Explore Map & Live Directions:** Show live GPS pin, click a trek pin to draw the road route polyline with ETA and turn-by-turn steps, click the map to reroute from a custom origin, bookmark/upvote, and open Google Maps handoff.
 4. **Weather Impact:** Switch top weather bar to **Monsoon · Rain** → open **For You (`/recommendations`)** to show real-time score recalculation and hazard warnings.
 5. **Contribute & Verify:** Submit a spot on `/add-location` using click-to-pin map → show it in `/profile` (Saved Spots, My Discoveries, Pathfinder Verification Queue).
 

@@ -252,6 +252,68 @@ html.dark .leaflet-tooltip-top:before {
   color: var(--vp-accent);
   font-size: 11px;
   font-weight: 700;
+  cursor: pointer;
+}
+
+.vp-map-reset-btn.is-live {
+  border-color: #60a5fa;
+  color: #93c5fd;
+}
+
+.vp-user-gps-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #2563eb;
+  border: 3px solid #ffffff;
+  box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.28), 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.vp-route-strip {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--vp-radius);
+  background: rgba(41, 55, 44, 0.08);
+  border: 1px solid var(--vp-line-strong);
+  font-size: 12px;
+}
+
+html.dark .vp-route-strip {
+  background: rgba(194, 214, 123, 0.08);
+  border-color: rgba(194, 214, 123, 0.28);
+}
+
+.vp-route-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vp-route-metrics {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: var(--vp-ink);
+}
+
+html.dark .vp-route-metrics {
+  color: #eeeade;
+}
+
+.vp-route-steps {
+  margin: 0;
+  padding: 8px 0 0 18px;
+  border-top: 1px solid var(--vp-line);
+  max-height: 120px;
+  overflow-y: auto;
+  display: grid;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--vp-muted);
 }
 
 /* Overlay Selected Dossier Card */
