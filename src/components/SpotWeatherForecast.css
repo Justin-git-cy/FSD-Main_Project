@@ -1,0 +1,71 @@
+.vp-spot-weather {
+  display: grid;
+  gap: 14px;
+}
+
+.vp-spot-weather-now {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.vp-spot-temp {
+  font-family: var(--f-display);
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--vp-ink);
+  line-height: 1;
+}
+
+.vp-spot-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--vp-muted);
+}
+
+.vp-spot-stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vp-forecast-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.vp-forecast-day {
+  border: 1px solid var(--vp-line);
+  border-radius: 6px;
+  padding: 9px 8px;
+  display: grid;
+  gap: 4px;
+  text-align: center;
+  background: rgba(194, 214, 123, 0.06);
+}
+
+.vp-forecast-day.is-wet {
+  border-color: rgba(218, 128, 93, 0.45);
+  background: rgba(218, 128, 93, 0.1);
+}
+
+.vp-forecast-date {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--vp-muted);
+}
+
+.vp-forecast-temps {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--vp-ink);
+}
+
+.vp-forecast-rain {
+  font-size: 11px;
+  color: var(--vp-muted);
+}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowUpRight,
@@ -11,7 +11,7 @@ import {
   Star,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { fetchCategories, fetchLocations, upvoteLocation } from '../utils/storage';
+import { useCategories, useLocations, useUpvoteMutation } from '../hooks/useViewPointQueries';
 import { useReveal } from '../engine';
 import StarRating from '../components/StarRating';
 import './Trending.css';
@@ -20,37 +20,22 @@ export default function Trending() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const pageRef = useRef(null);
-  const [locations, setLocations] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [activeTab, setActiveTab] = useState('all');
   const [difficultyFilter, setDifficultyFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('votes');
 
+  const { data: locations = [], isLoading: loading, error: locsError, refetch } = useLocations({ status: 'verified' });
+  const { data: categories = [] } = useCategories();
+  const upvoteMutation = useUpvoteMutation();
+
   useReveal(pageRef, [locations.length]);
 
-  const loadData = useCallback(() => {
+  const loadData = () => {
     setErrorMsg('');
-    Promise.all([fetchLocations({ status: 'verified' }), fetchCategories()])
-      .then(([locs, cats]) => {
-        setLocations(locs);
-        setCategories(cats);
-      })
-      .catch((err) => {
-        setErrorMsg(err.message || 'Unable to load trending locations.');
-      })
-      .finally(() => setLoading(false));
-  }, []);
-
-  useEffect(() => {
-    loadData();
-    window.addEventListener('locationsUpdated', loadData);
-    return () => {
-      window.removeEventListener('locationsUpdated', loadData);
-    };
-  }, [loadData]);
+    refetch();
+  };
 
   const handleUpvote = async (id, e) => {
     e?.preventDefault();
@@ -59,12 +44,13 @@ export default function Trending() {
       return;
     }
     try {
-      await upvoteLocation(id);
-      loadData();
+      await upvoteMutation.mutateAsync(id);
     } catch (err) {
       setErrorMsg(err.message || 'Could not update upvote.');
     }
   };
+
+  const displayError = errorMsg || locsError?.message || '';
 
   const filtered = useMemo(() => {
     let list = locations;
@@ -84,7 +70,7 @@ export default function Trending() {
     }
 
     return [...list].sort((a, b) => {
-      if (sortBy === 'rating') return b.rating - a.rating;
+      if (sortBy === 'rating') return (b.rating ?? -1) - (a.rating ?? -1);
       if (sortBy === 'name') return a.name.localeCompare(b.name);
       if (sortBy === 'newest') return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
       return b.upvotes - a.upvotes;
@@ -311,11 +297,11 @@ export default function Trending() {
               <Compass size={32} />
               <p>Loading verified Bangalore sights...</p>
             </div>
-          ) : errorMsg ? (
+          ) : displayError ? (
             <div className="vp-empty-state">
               <ShieldAlert size={32} />
               <h2>Unable to load registry</h2>
-              <p>{errorMsg}</p>
+              <p>{displayError}</p>
               <button type="button" className="vp-btn-secondary" onClick={loadData}>
                 Retry
               </button>

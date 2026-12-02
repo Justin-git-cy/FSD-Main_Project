@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -11,28 +11,36 @@ import {
   CheckCircle,
   Compass,
   Copy,
+  Download,
+  HardDriveDownload,
   MapPin,
-  MessageSquarePlus,
   ShieldAlert,
   Sparkles,
   Trash2,
+  WifiOff,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import {
-  deleteLocation,
-  deleteReview,
-  fetchLocationById,
-  fetchLocations,
-  fetchReviewsForLocation,
-  getPreferences,
-  getWeather,
-  submitReview,
-  upvoteLocation,
-  verifyLocation,
-} from '../utils/storage';
+import { getPreferences, getWeather } from '../utils/storage';
+import { downloadGpxFile } from '../utils/gpx';
+import { getOfflineDossier, saveDossierOffline } from '../utils/offlineDossiers';
 import { calculateDistance, getActiveWeatherWarning } from '../utils/scoring';
+import {
+  useDeleteLocationMutation,
+  useDeleteReviewMutation,
+  useLocation,
+  useLocationReviews,
+  useNearbyLocations,
+  useReviewMutation,
+  useUpvoteMutation,
+  useVerifyMutation,
+} from '../hooks/useViewPointQueries';
 import { useReveal } from '../engine';
 import StarRating from '../components/StarRating';
+import TrailMetaBadges from '../components/TrailMetaBadges';
+import SpotWeatherForecast from '../components/SpotWeatherForecast';
+import FieldMap from '../components/map/FieldMap';
+import DossierGallery from '../components/dossier/DossierGallery';
+import ReviewLedger from '../components/dossier/ReviewLedger';
 import './LocationDetail.css';
 
 export default function LocationDetail() {
@@ -40,14 +48,7 @@ export default function LocationDetail() {
   const { user, toggleSaved } = useAuth();
   const navigate = useNavigate();
   const pageRef = useRef(null);
-  const mapRef = useRef(null);
-  const mapInstanceRef = useRef(null);
 
-  const [location, setLocation] = useState(null);
-  const [allLocations, setAllLocations] = useState([]);
-  const [reviews, setReviews] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
   const [activeImage, setActiveImage] = useState(0);
   const [copiedCoords, setCopiedCoords] = useState(false);
   const [climate, setClimate] = useState(getWeather());
@@ -57,86 +58,62 @@ export default function LocationDetail() {
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
   const [reviewStatus, setReviewStatus] = useState({ type: '', message: '' });
-  const [submittingReview, setSubmittingReview] = useState(false);
+  const [offlineRecord, setOfflineRecord] = useState(null);
+  const [savedOffline, setSavedOffline] = useState(false);
+
+  const {
+    data: liveLocation,
+    isLoading: loading,
+    error: queryError,
+    refetch,
+  } = useLocation(id);
+
+  const resolvedLocId = liveLocation?._id || liveLocation?.id;
+  const { data: nearbySpots = [] } = useNearbyLocations(resolvedLocId, { maxKm: 80, limit: 3 });
+  const { data: liveReviews = [] } = useLocationReviews(resolvedLocId);
+
+  useEffect(() => {
+    let active = true;
+    getOfflineDossier(id).then((rec) => {
+      if (!active) return;
+      setOfflineRecord(rec);
+      setSavedOffline(Boolean(rec));
+    });
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  const location = liveLocation || (queryError ? offlineRecord?.location : null);
+  const reviews = liveLocation ? liveReviews : offlineRecord?.reviews || [];
+  const isUsingOfflineCache = Boolean(!liveLocation && queryError && offlineRecord?.location);
+
+  const upvoteMutation = useUpvoteMutation();
+  const verifyMutation = useVerifyMutation();
+  const deleteLocationMutation = useDeleteLocationMutation();
+  const reviewMutation = useReviewMutation();
+  const deleteReviewMutation = useDeleteReviewMutation();
+
+  const loadError = !location && queryError && queryError.status !== 404
+    ? queryError.message || 'Unable to load location dossier.'
+    : '';
 
   useReveal(pageRef, [location?.id]);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setLoadError('');
-    try {
-      const [locData, locsList] = await Promise.all([
-        fetchLocationById(id),
-        fetchLocations({ status: 'verified' }),
-      ]);
-      setLocation(locData);
-      setAllLocations(locsList);
-      setActiveImage(0);
-
-      if (locData) {
-        const revs = await fetchReviewsForLocation(locData._id || locData.id);
-        setReviews(revs);
-      }
-    } catch (err) {
-      if (err.status === 404) {
-        setLocation(null);
-      } else {
-        setLoadError(err.message || 'Unable to load location dossier.');
-      }
-    } finally {
-      setLoading(false);
-    }
+  useEffect(() => {
+    setActiveImage(0);
   }, [id]);
 
   useEffect(() => {
-    loadData();
     const syncWeather = () => setClimate(getWeather());
     const syncPrefs = () => setPrefs(getPreferences());
     window.addEventListener('weatherChanged', syncWeather);
     window.addEventListener('preferencesChanged', syncPrefs);
-    window.addEventListener('reviewsUpdated', loadData);
     return () => {
       window.removeEventListener('weatherChanged', syncWeather);
       window.removeEventListener('preferencesChanged', syncPrefs);
-      window.removeEventListener('reviewsUpdated', loadData);
     };
-  }, [loadData]);
-
-  // Embedded Leaflet mini-map
-  useEffect(() => {
-    if (!location || !mapRef.current || !window.L) return undefined;
-
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.remove();
-      mapInstanceRef.current = null;
-    }
-
-    const map = window.L.map(mapRef.current, { scrollWheelZoom: false }).setView(
-      [location.lat, location.lng],
-      13
-    );
-    mapInstanceRef.current = map;
-
-    window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 18,
-      attribution: '© OpenStreetMap contributors',
-    }).addTo(map);
-
-    const icon = window.L.divIcon({
-      html: `<div style="width:20px;height:20px;border-radius:50%;background:#c2d67b;border:3px solid #131a16;box-shadow:0 2px 8px rgba(0,0,0,.45);"></div>`,
-      className: 'vp-mini-pin',
-      iconSize: [20, 20],
-      iconAnchor: [10, 10],
-    });
-    window.L.marker([location.lat, location.lng], { icon }).addTo(map);
-
-    return () => {
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
-        mapInstanceRef.current = null;
-      }
-    };
-  }, [location]);
+  }, []);
 
   const distanceKm = useMemo(() => {
     if (!location) return null;
@@ -150,19 +127,6 @@ export default function LocationDetail() {
     ) / 10;
   }, [location, prefs]);
 
-  const nearbySpots = useMemo(() => {
-    if (!location || !allLocations.length) return [];
-    return allLocations
-      .filter((item) => item.id !== location.id && item.verificationStatus === 'verified')
-      .map((item) => ({
-        ...item,
-        distanceKm:
-          Math.round(calculateDistance(location.lat, location.lng, item.lat, item.lng) * 10) / 10,
-      }))
-      .sort((a, b) => a.distanceKm - b.distanceKm)
-      .slice(0, 3);
-  }, [location, allLocations]);
-
   const activeWeatherWarning = useMemo(() => {
     return getActiveWeatherWarning(location, climate);
   }, [location, climate]);
@@ -174,8 +138,7 @@ export default function LocationDetail() {
       return;
     }
     try {
-      const updated = await upvoteLocation(location.id);
-      if (updated) setLocation(updated);
+      await upvoteMutation.mutateAsync(location.id);
     } catch (err) {
       setReviewStatus({ type: 'danger', message: err.message || 'Could not record upvote.' });
     }
@@ -197,8 +160,7 @@ export default function LocationDetail() {
   const handleVerify = async () => {
     if (!location) return;
     try {
-      const updated = await verifyLocation(location.id, 'verified');
-      if (updated) setLocation(updated);
+      await verifyMutation.mutateAsync({ locationId: location.id, status: 'verified' });
     } catch (err) {
       setReviewStatus({ type: 'danger', message: err.message || 'Could not verify spot.' });
     }
@@ -207,7 +169,7 @@ export default function LocationDetail() {
   const handleDeleteLocation = async () => {
     if (!location || !window.confirm(`Delete "${location.name}" and all its reviews?`)) return;
     try {
-      await deleteLocation(location.id);
+      await deleteLocationMutation.mutateAsync(location.id);
       navigate('/explore', { replace: true });
     } catch (err) {
       setReviewStatus({ type: 'danger', message: err.message || 'Could not delete location.' });
@@ -217,8 +179,7 @@ export default function LocationDetail() {
   const handleDeleteReview = async (reviewId) => {
     if (!window.confirm('Delete your field note?')) return;
     try {
-      await deleteReview(reviewId);
-      await loadData();
+      await deleteReviewMutation.mutateAsync({ reviewId, locationId: resolvedLocId });
     } catch (err) {
       setReviewStatus({ type: 'danger', message: err.message || 'Could not delete review.' });
     }
@@ -242,12 +203,11 @@ export default function LocationDetail() {
       return;
     }
 
-    setSubmittingReview(true);
     setReviewStatus({ type: '', message: '' });
 
     try {
-      await submitReview({
-        location: location._id || location.id,
+      await reviewMutation.mutateAsync({
+        location: resolvedLocId,
         rating: reviewRating,
         comment: reviewComment.trim(),
       });
@@ -256,11 +216,8 @@ export default function LocationDetail() {
         type: 'ok',
         message: 'Field note saved and community rating updated.',
       });
-      await loadData();
     } catch (err) {
       setReviewStatus({ type: 'danger', message: err.message || 'Could not save review.' });
-    } finally {
-      setSubmittingReview(false);
     }
   };
 
@@ -291,7 +248,7 @@ export default function LocationDetail() {
               </p>
               <div style={{ display: 'flex', gap: 10 }}>
                 {loadError && (
-                  <button type="button" className="vp-btn-secondary" onClick={loadData}>
+                  <button type="button" className="vp-btn-secondary" onClick={() => refetch()}>
                     Retry
                   </button>
                 )}
@@ -378,6 +335,27 @@ export default function LocationDetail() {
                   <span>View on Atlas Map</span>
                   <ArrowUpRight size={16} className="vp-btn-arrow" aria-hidden="true" />
                 </Link>
+                <button
+                  type="button"
+                  className="vp-btn-outline-light"
+                  onClick={async () => {
+                    const ok = await saveDossierOffline(location, reviews);
+                    if (ok) setSavedOffline(true);
+                  }}
+                >
+                  <HardDriveDownload size={15} aria-hidden="true" />
+                  <span>{savedOffline ? 'Cached Offline' : 'Save Offline'}</span>
+                </button>
+                {location.trailGeometry?.coordinates?.length >= 2 && (
+                  <button
+                    type="button"
+                    className="vp-btn-outline-light"
+                    onClick={() => downloadGpxFile(location.name, location.trailGeometry)}
+                  >
+                    <Download size={15} aria-hidden="true" />
+                    <span>Download GPX</span>
+                  </button>
+                )}
                 {location.verificationStatus === 'pending' &&
                   ['Pathfinder', 'Admin'].includes(user?.role) && (
                     <button type="button" className="vp-btn-outline-light" onClick={handleVerify}>
@@ -394,30 +372,12 @@ export default function LocationDetail() {
               </div>
             </div>
 
-            <div className="vp-dossier-gallery">
-              <div className="vp-dossier-main-photo">
-                <img
-                  src={location.images[activeImage] || location.images[0]}
-                  alt={`${location.name} view ${activeImage + 1}`}
-                />
-              </div>
-              {location.images.length > 1 && (
-                <div className="vp-dossier-thumbs" role="group" aria-label="Location photos">
-                  {location.images.map((src, idx) => (
-                    <button
-                      key={src + idx}
-                      type="button"
-                      className={`vp-dossier-thumb${activeImage === idx ? ' is-active' : ''}`}
-                      onClick={() => setActiveImage(idx)}
-                      aria-label={`View photo ${idx + 1}`}
-                      aria-pressed={activeImage === idx}
-                    >
-                      <img src={src} alt="" />
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <DossierGallery
+              name={location.name}
+              images={location.images}
+              activeImage={activeImage}
+              onSelectImage={setActiveImage}
+            />
           </div>
         </div>
       </section>
@@ -429,7 +389,14 @@ export default function LocationDetail() {
               <span className="vp-eyebrow-dot" /> 01 / Route Overview
             </span>
             <h2 className="vp-section-title">Field Notes &amp; Terrain</h2>
+            {isUsingOfflineCache && (
+              <div className="vp-alert vp-alert--warn" style={{ marginTop: 12 }} role="status">
+                <WifiOff size={16} aria-hidden="true" />
+                <span>Offline cached dossier ({new Date(offlineRecord.savedAt).toLocaleDateString()}). Live updates resume when reconnected.</span>
+              </div>
+            )}
             <p className="vp-dossier-lead" style={{ marginTop: 14 }}>{location.description}</p>
+            <TrailMetaBadges trailMeta={location.trailMeta} />
 
             {activeWeatherWarning && (
               <div
@@ -472,123 +439,38 @@ export default function LocationDetail() {
               </div>
             </div>
 
-            <div className="vp-reviews-block">
-              <span className="vp-eyebrow vp-eyebrow--light">
-                <span className="vp-eyebrow-dot" /> 03 / Explorer Logs ({reviews.length})
-              </span>
-              <h2 className="vp-section-title">Community Reviews</h2>
-
-              {user ? (
-                <form className="vp-panel vp-review-form" onSubmit={handleSubmitReview}>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-                    <span className="vp-label">Log your trail experience as @{user.username}</span>
-                    <StarRating
-                      rating={reviewRating}
-                      px={18}
-                      interactive
-                      showValue={false}
-                      onChange={setReviewRating}
-                    />
-                  </div>
-                  <div className="vp-field">
-                    <label htmlFor="review-comment" className="sr-only">Field observation</label>
-                    <textarea
-                      id="review-comment"
-                      className="vp-textarea"
-                      placeholder="Share trail condition, parking tips, water availability, or timing advice..."
-                      value={reviewComment}
-                      onChange={(e) => setReviewComment(e.target.value)}
-                    />
-                  </div>
-                  {reviewStatus.message && (
-                    <div className={`vp-alert vp-alert--${reviewStatus.type === 'ok' ? 'ok' : 'danger'}`}>
-                      <span>{reviewStatus.message}</span>
-                    </div>
-                  )}
-                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                    <button type="submit" className="vp-btn-dark" disabled={submittingReview}>
-                      <MessageSquarePlus size={16} aria-hidden="true" />
-                      <span>{submittingReview ? 'Saving to MongoDB...' : 'Post Field Note'}</span>
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <div className="vp-panel" style={{ margin: '18px 0 24px', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-                  <span style={{ fontSize: 14, color: 'var(--vp-muted)' }}>
-                    Sign in with your Explorer account to post a review or condition update.
-                  </span>
-                  <Link to="/login" className="vp-btn-dark">Sign in to review</Link>
-                </div>
-              )}
-
-              {reviews.length === 0 ? (
-                <div className="vp-empty-state">
-                  <p>No explorer reviews logged for this coordinate yet. Be the first to add a condition report.</p>
-                </div>
-              ) : (
-                <div className="vp-review-list">
-                  {reviews.map((rev) => {
-                    const author = rev.user || {};
-                    const canDeleteRev = Boolean(
-                      user &&
-                        (author._id === user.id ||
-                          author.id === user.id ||
-                          user.role === 'Admin')
-                    );
-                    return (
-                      <article className="vp-review-card" key={rev._id || rev.id}>
-                        <div className="vp-review-head">
-                          <div className="vp-review-author">
-                            <img
-                              src={author.avatar || `https://api.dicebear.com/7.x/adventurer/svg?seed=${author.username || 'explorer'}`}
-                              alt=""
-                              width="34"
-                              height="34"
-                            />
-                            <div>
-                              <strong>{author.fullName || author.username || 'Explorer'}</strong>
-                              <small>@{author.username || 'explorer'} · {author.role || 'Explorer'}</small>
-                            </div>
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                            <StarRating rating={rev.rating} px={13} />
-                            {canDeleteRev && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteReview(rev._id || rev.id)}
-                                aria-label="Delete field note"
-                                style={{
-                                  border: 0,
-                                  background: 'transparent',
-                                  color: 'var(--vp-muted)',
-                                  cursor: 'pointer',
-                                  padding: 4,
-                                }}
-                              >
-                                <Trash2 size={14} aria-hidden="true" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                        <p className="vp-review-comment">{rev.comment}</p>
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <ReviewLedger
+              user={user}
+              reviews={reviews}
+              reviewRating={reviewRating}
+              onRatingChange={setReviewRating}
+              reviewComment={reviewComment}
+              onCommentChange={setReviewComment}
+              reviewStatus={reviewStatus}
+              submittingReview={reviewMutation.isPending}
+              onSubmitReview={handleSubmitReview}
+              onDeleteReview={handleDeleteReview}
+            />
           </div>
 
           <aside style={{ display: 'grid', gap: 24 }}>
             <div className="vp-panel">
               <span className="vp-eyebrow vp-eyebrow--light">Sector Pin</span>
               <h3 style={{ fontFamily: 'var(--f-display)', fontSize: 22, margin: '8px 0 12px' }}>Location Map</h3>
-              <div ref={mapRef} className="vp-dossier-minimap" data-lenis-prevent />
+              <FieldMap
+                center={[location.lat, location.lng]}
+                zoom={13}
+                className="vp-dossier-minimap"
+                pinPosition={{ lat: location.lat, lng: location.lng }}
+                trailGeometry={location.trailGeometry}
+              />
               <div style={{ marginTop: 12, display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--vp-muted)' }}>
                 <span>Lat {location.lat.toFixed(4)}</span>
                 <span>Lng {location.lng.toFixed(4)}</span>
               </div>
             </div>
+
+            <SpotWeatherForecast lat={location.lat} lng={location.lng} />
 
             {nearbySpots.length > 0 && (
               <div className="vp-panel">

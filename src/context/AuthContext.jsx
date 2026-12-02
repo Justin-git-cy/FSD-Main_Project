@@ -1,6 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiRequest, clearAuthToken, getAuthToken, setAuthToken } from '../utils/api';
-import { cachePreferencesLocally, toggleSavedLocation as apiToggleSaved } from '../utils/storage';
+import { apiRequest } from '../utils/api';
+import {
+  cachePreferencesLocally,
+  fetchLocationById,
+  fetchReviewsForLocation,
+  toggleSavedLocation as apiToggleSaved,
+} from '../utils/storage';
+import { removeOfflineDossier, saveDossierOffline } from '../utils/offlineDossiers';
 
 const AuthContext = createContext();
 
@@ -20,6 +26,9 @@ const normalizeUser = (u) => {
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine !== false : true
+  );
   const [theme, setTheme] = useState(() => {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
     return saved === 'dark' || saved === 'light' ? saved : 'light';
@@ -51,19 +60,12 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const refreshUser = useCallback(async () => {
-    if (!getAuthToken()) {
-      setUser(null);
-      setAuthLoading(false);
-      return null;
-    }
-
     try {
       const json = await apiRequest('/auth/me');
       const hydrated = hydrateUser(json.data);
       setAuthLoading(false);
       return hydrated;
     } catch {
-      clearAuthToken();
       setUser(null);
       setAuthLoading(false);
       return null;
@@ -76,8 +78,17 @@ export const AuthProvider = ({ children }) => {
     const handleExpired = () => {
       setUser(null);
     };
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+
     window.addEventListener('authExpired', handleExpired);
-    return () => window.removeEventListener('authExpired', handleExpired);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('authExpired', handleExpired);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
   }, [refreshUser]);
 
   const loginWithCredentials = async (identifier, password) => {
@@ -85,7 +96,6 @@ export const AuthProvider = ({ children }) => {
       method: 'POST',
       body: { identifier, password },
     });
-    setAuthToken(json.data.token);
     return hydrateUser(json.data.user);
   };
 
@@ -94,7 +104,6 @@ export const AuthProvider = ({ children }) => {
       method: 'POST',
       body: { fullName, username, email, password },
     });
-    setAuthToken(json.data.token);
     return hydrateUser(json.data.user);
   };
 
@@ -103,7 +112,6 @@ export const AuthProvider = ({ children }) => {
       method: 'POST',
       body: { credential },
     });
-    setAuthToken(json.data.token);
     return hydrateUser(json.data.user);
   };
 
@@ -113,7 +121,6 @@ export const AuthProvider = ({ children }) => {
     } catch {
       // ignore network error on sign out
     }
-    clearAuthToken();
     setUser(null);
   };
 
@@ -137,6 +144,17 @@ export const AuthProvider = ({ children }) => {
           }
         : prev
     );
+
+    if (data?.saved) {
+      Promise.all([fetchLocationById(locationId), fetchReviewsForLocation(locationId)])
+        .then(([loc, revs]) => {
+          if (loc) saveDossierOffline(loc, revs);
+        })
+        .catch(() => {});
+    } else {
+      removeOfflineDossier(locationId).catch(() => {});
+    }
+
     return data;
   };
 
@@ -153,6 +171,7 @@ export const AuthProvider = ({ children }) => {
       value={{
         user,
         authLoading,
+        isOnline,
         theme,
         loginWithCredentials,
         registerAccount,

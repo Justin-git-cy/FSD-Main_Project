@@ -2,35 +2,35 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
-  fetchLocations,
   getPreferences,
   getWeather,
-  upvoteLocation,
-  verifyLocation,
 } from '../utils/storage';
-import { calculateDistance, getActiveWeatherWarning } from '../utils/scoring';
 import {
-  buildGoogleMapsDirectionsUrl,
-  fetchRoadRoute,
-  formatDuration,
-} from '../utils/routing';
+  useLocations,
+  useUpvoteMutation,
+  useVerifyMutation,
+} from '../hooks/useViewPointQueries';
+import { calculateDistance, getActiveWeatherWarning } from '../utils/scoring';
+import { fetchRoadRoute } from '../utils/routing';
 import {
   ArrowUpRight,
   Award,
   Bookmark,
   CheckCircle,
-  Compass,
   List,
   LocateFixed,
   Map as MapIcon,
-  Navigation,
   RotateCcw,
-  Search,
   ShieldAlert,
   Sparkles,
   X,
 } from 'lucide-react';
+import { useLeafletMap } from '../components/map/useLeafletMap';
+import ExploreSidebar from '../components/explore/ExploreSidebar';
+import RouteDirectionsPanel from '../components/explore/RouteDirectionsPanel';
 import StarRating from '../components/StarRating';
+import TrailMetaBadges from '../components/TrailMetaBadges';
+import SpotWeatherForecast from '../components/SpotWeatherForecast';
 import './Explore.css';
 
 export default function Explore() {
@@ -39,12 +39,21 @@ export default function Explore() {
   const [searchParams, setSearchParams] = useSearchParams();
   const focusId = searchParams.get('focus');
 
-  const [locations, setLocations] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [selectedLoc, setSelectedLoc] = useState(null);
   const [climate, setClimate] = useState(getWeather());
   const [mobileView, setMobileView] = useState('map');
+
+  const {
+    data: locations = [],
+    isLoading: loading,
+    error: queryError,
+    refetch: loadLocations,
+  } = useLocations();
+  const upvoteMutation = useUpvoteMutation();
+  const verifyMutation = useVerifyMutation();
+
+  const resolvedErrorMsg = errorMsg || queryError?.message || '';
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -52,11 +61,10 @@ export default function Explore() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortBy, setSortBy] = useState('upvotes');
 
-  const mapContainerRef = useRef(null);
-  const mapInstanceRef = useRef(null);
   const markersRef = useRef({});
   const userMarkerRef = useRef(null);
   const routeLayerRef = useRef(null);
+  const trailPathLayerRef = useRef(null);
   const [userOrigin, setUserOrigin] = useState(() => ({
     ...getPreferences().currentLocation,
     source: 'saved',
@@ -65,6 +73,22 @@ export default function Explore() {
   const [routeInfo, setRouteInfo] = useState(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
+
+  const {
+    containerRef: mapContainerRef,
+    mapRef: mapInstanceRef,
+    L,
+  } = useLeafletMap({
+    center: [12.9716, 77.5946],
+    zoom: 10,
+    onMapClick: (latlng) => {
+      setUserOrigin({
+        lat: Number(latlng.lat.toFixed(5)),
+        lng: Number(latlng.lng.toFixed(5)),
+        source: 'map',
+      });
+    },
+  });
 
   const detectLiveLocation = useCallback((flyToUser = false) => {
     if (!navigator.geolocation) return;
@@ -91,37 +115,19 @@ export default function Explore() {
     detectLiveLocation(false);
   }, [detectLiveLocation]);
 
-  const loadLocations = useCallback(() => {
-    setErrorMsg('');
-    fetchLocations()
-      .then((data) => {
-        setLocations(data);
-        setLoading(false);
-      })
-      .catch((err) => {
-        setErrorMsg(err.message || 'Unable to load atlas locations.');
-        setLoading(false);
-      });
-  }, []);
-
   useEffect(() => {
-    loadLocations();
     const syncWeather = () => setClimate(getWeather());
     const syncPrefs = () =>
       setUserOrigin((prev) =>
         prev.source === 'saved' ? { ...getPreferences().currentLocation, source: 'saved' } : prev
       );
-    window.addEventListener('storage', loadLocations);
-    window.addEventListener('locationsUpdated', loadLocations);
     window.addEventListener('weatherChanged', syncWeather);
     window.addEventListener('preferencesChanged', syncPrefs);
     return () => {
-      window.removeEventListener('storage', loadLocations);
-      window.removeEventListener('locationsUpdated', loadLocations);
       window.removeEventListener('weatherChanged', syncWeather);
       window.removeEventListener('preferencesChanged', syncPrefs);
     };
-  }, [loadLocations]);
+  }, []);
 
   const filteredLocs = useMemo(() => {
     let result = locations.map((loc) => ({
@@ -151,60 +157,23 @@ export default function Explore() {
 
     result.sort((a, b) => {
       if (sortBy === 'nearest') return a.distanceKm - b.distanceKm;
-      if (sortBy === 'rating') return b.rating - a.rating;
+      if (sortBy === 'rating') return (b.rating ?? -1) - (a.rating ?? -1);
       return b.upvotes - a.upvotes;
     });
 
     return result;
   }, [locations, searchQuery, categoryFilter, statusFilter, sortBy, userOrigin]);
 
-  // Initialize Leaflet Map
-  useEffect(() => {
-    if (!mapContainerRef.current || !window.L) return undefined;
-
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.remove();
-      mapInstanceRef.current = null;
-      markersRef.current = {};
-      userMarkerRef.current = null;
-      routeLayerRef.current = null;
-    }
-
-    const map = window.L.map(mapContainerRef.current).setView([12.9716, 77.5946], 10);
-    mapInstanceRef.current = map;
-
-    window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 18,
-      attribution: '© OpenStreetMap contributors',
-    }).addTo(map);
-
-    // Click empty map to move starting pin (Google Maps style origin picker)
-    map.on('click', (e) => {
-      setUserOrigin({
-        lat: Number(e.latlng.lat.toFixed(5)),
-        lng: Number(e.latlng.lng.toFixed(5)),
-        source: 'map',
-      });
-    });
-
-    return () => {
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
-        mapInstanceRef.current = null;
-      }
-    };
-  }, []);
-
   // Render live/custom user location marker
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map || !window.L) return;
+    if (!map) return;
 
     if (userMarkerRef.current) {
       map.removeLayer(userMarkerRef.current);
     }
 
-    const userIcon = window.L.divIcon({
+    const userIcon = L.divIcon({
       html: '<div class="vp-user-gps-dot"></div>',
       className: 'vp-user-gps-icon',
       iconSize: [16, 16],
@@ -218,13 +187,13 @@ export default function Explore() {
           ? 'Custom start pin (click map to move)'
           : 'Saved start anchor';
 
-    userMarkerRef.current = window.L.marker([userOrigin.lat, userOrigin.lng], {
+    userMarkerRef.current = L.marker([userOrigin.lat, userOrigin.lng], {
       icon: userIcon,
       zIndexOffset: 900,
     })
       .addTo(map)
       .bindTooltip(label, { direction: 'top', offset: [0, -10], className: 'custom-map-tooltip' });
-  }, [userOrigin]);
+  }, [userOrigin, mapInstanceRef, L]);
 
   // Draw road route from userOrigin to selectedLoc
   useEffect(() => {
@@ -234,7 +203,7 @@ export default function Explore() {
       routeLayerRef.current = null;
     }
 
-    if (!selectedLoc || !map || !window.L) {
+    if (!selectedLoc || !map) {
       setRouteInfo(null);
       setRouteLoading(false);
       setShowSteps(false);
@@ -251,7 +220,7 @@ export default function Explore() {
         setRouteInfo(route);
         setRouteLoading(false);
 
-        const polyline = window.L.polyline(route.coords, {
+        const polyline = L.polyline(route.coords, {
           color: '#2563eb',
           weight: 5,
           opacity: 0.88,
@@ -270,19 +239,39 @@ export default function Explore() {
       });
 
     return () => controller.abort();
-  }, [selectedLoc, userOrigin]);
+  }, [selectedLoc, userOrigin, mapInstanceRef, L]);
+
+  // Draw optional GPX/GeoJSON hiking trail path for selected location
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (trailPathLayerRef.current && map) {
+      map.removeLayer(trailPathLayerRef.current);
+      trailPathLayerRef.current = null;
+    }
+
+    const coords = selectedLoc?.trailGeometry?.coordinates;
+    if (!map || !Array.isArray(coords) || coords.length < 2) return;
+
+    const latLngs = coords.map(([lng, lat]) => [lat, lng]);
+    trailPathLayerRef.current = L.polyline(latLngs, {
+      color: '#da805d',
+      weight: 4,
+      opacity: 0.94,
+      dashArray: '6, 6',
+    }).addTo(map);
+  }, [selectedLoc, mapInstanceRef, L]);
 
   // Refresh map size when toggling mobile view
   useEffect(() => {
     if (mobileView === 'map' && mapInstanceRef.current) {
       setTimeout(() => mapInstanceRef.current?.invalidateSize(), 100);
     }
-  }, [mobileView]);
+  }, [mobileView, mapInstanceRef]);
 
   // Update markers
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map || !window.L) return;
+    if (!map) return;
 
     Object.values(markersRef.current).forEach((marker) => map.removeLayer(marker));
     markersRef.current = {};
@@ -310,19 +299,19 @@ export default function Explore() {
         "></div>
       `;
 
-      const customIcon = window.L.divIcon({
+      const customIcon = L.divIcon({
         html: iconHtml,
         className: 'custom-pin-container',
         iconSize: [24, 24],
         iconAnchor: [12, 24],
       });
 
-      const marker = window.L.marker([loc.lat, loc.lng], { icon: customIcon }).addTo(map);
+      const marker = L.marker([loc.lat, loc.lng], { icon: customIcon }).addTo(map);
       markersRef.current[loc.id] = marker;
 
       marker.bindTooltip(
         `<div style="font-family: 'General Sans', sans-serif; font-weight: 700; font-size: 11px; padding: 2px 4px;">
-          ${loc.name} · ★ ${Number(loc.rating || 4).toFixed(1)}
+          ${loc.name} · ★ ${loc.rating == null ? 'New' : Number(loc.rating).toFixed(1)}
         </div>`,
         {
           permanent: false,
@@ -363,8 +352,7 @@ export default function Explore() {
       return;
     }
     try {
-      const updated = await upvoteLocation(id);
-      loadLocations();
+      const updated = await upvoteMutation.mutateAsync(id);
       if (updated && selectedLoc && selectedLoc.id === id) {
         setSelectedLoc(updated);
       }
@@ -387,8 +375,7 @@ export default function Explore() {
 
   const handleVerify = async (id) => {
     try {
-      const updated = await verifyLocation(id, 'verified');
-      loadLocations();
+      const updated = await verifyMutation.mutateAsync({ locationId: id, status: 'verified' });
       if (updated && selectedLoc && selectedLoc.id === id) {
         setSelectedLoc(updated);
       }
@@ -424,148 +411,31 @@ export default function Explore() {
         </button>
       </div>
 
-      <aside className={`vp-explore-sidebar${mobileView === 'map' ? ' is-hidden-mobile' : ''}`}>
-        <div className="vp-explore-head">
-          <span className="vp-eyebrow"><span className="vp-eyebrow-dot" /> Survey Index</span>
-          <h1>Field Atlas</h1>
-          <p>Browse Bangalore trails, forts, and ruins or click any pin on the contour map.</p>
-        </div>
-
-        <div className="vp-explore-controls">
-          <div className="vp-search-wrap">
-            <Search size={15} aria-hidden="true" />
-            <label htmlFor="explore-search" className="sr-only">Search Bangalore spots</label>
-            <input
-              id="explore-search"
-              type="text"
-              className="vp-input"
-              placeholder="Search spots, forts, monoliths..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-
-          <div className="vp-chip-row" role="group" aria-label="Filter by category">
-            {[
-              { id: 'all', label: 'All' },
-              { id: 'cat_trekking', label: 'Trails' },
-              { id: 'cat_historic', label: 'Historic' },
-              { id: 'cat_abandoned', label: 'Ruins' },
-            ].map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                className={`vp-chip${categoryFilter === cat.id ? ' is-active' : ''}`}
-                aria-pressed={categoryFilter === cat.id}
-                onClick={() => setCategoryFilter(cat.id)}
-              >
-                {cat.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="vp-explore-select-row">
-            <div>
-              <label htmlFor="explore-status" className="sr-only">Verification status</label>
-              <select
-                id="explore-status"
-                className="vp-select"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-              >
-                <option value="all">All Statuses</option>
-                <option value="verified">Verified Only</option>
-                <option value="pending">Pending Review</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="explore-sort" className="sr-only">Sort locations</label>
-              <select
-                id="explore-sort"
-                className="vp-select"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
-              >
-                <option value="upvotes">Most Upvoted</option>
-                <option value="nearest">Nearest GPS</option>
-                <option value="rating">Highest Rated</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        <div className="vp-explore-meta-bar">
-          <span>{filteredLocs.length} Map Locations</span>
-          <span>Sorted by {sortBy}</span>
-        </div>
-
-        <div className="vp-explore-list" data-lenis-prevent>
-          {loading ? (
-            <div className="vp-empty-state" style={{ padding: 28 }}>
-              <Compass size={26} />
-              <p>Loading Bangalore field atlas...</p>
-            </div>
-          ) : errorMsg ? (
-            <div className="vp-empty-state" style={{ padding: 28 }}>
-              <ShieldAlert size={26} />
-              <p>{errorMsg}</p>
-              <button type="button" className="vp-btn-secondary" onClick={loadLocations}>
-                Retry
-              </button>
-            </div>
-          ) : filteredLocs.length === 0 ? (
-            <div className="vp-empty-state" style={{ padding: 28 }}>
-              <Compass size={26} />
-              <p>No locations match your active search and filters.</p>
-            </div>
-          ) : (
-            filteredLocs.map((loc) => (
-              <button
-                key={loc.id}
-                type="button"
-                onClick={() => {
-                  setSelectedLoc(loc);
-                  setSearchParams({ focus: loc.id });
-                  setMobileView('map');
-                }}
-                className={`vp-explore-card${selectedLoc?.id === loc.id ? ' is-selected' : ''}`}
-              >
-                <div className="vp-explore-card-top">
-                  <h2>{loc.name}</h2>
-                  <span className="vp-badge vp-badge--category">
-                    {loc.categoryId.replace('cat_', '')}
-                  </span>
-                </div>
-                <p>{loc.description}</p>
-                {(() => {
-                  const locWarning = getActiveWeatherWarning(loc, climate);
-                  if (!locWarning) return null;
-                  const isSevere = locWarning.includes('DANGEROUS') || locWarning.includes('CRITICAL');
-                  return (
-                    <span
-                      className={`vp-badge ${isSevere ? 'vp-badge--pending' : 'vp-badge--verified'}`}
-                      style={{
-                        width: 'fit-content',
-                        fontSize: 10,
-                        background: isSevere ? 'rgba(181, 69, 52, 0.14)' : 'rgba(218, 128, 93, 0.16)',
-                        color: isSevere ? 'var(--vp-danger)' : 'var(--vp-warn-ink)',
-                        borderColor: isSevere ? 'rgba(181, 69, 52, 0.35)' : 'rgba(218, 128, 93, 0.4)',
-                      }}
-                    >
-                      <ShieldAlert size={11} aria-hidden="true" />
-                      {isSevere ? 'Hazard Alert' : 'Weather Advisory'}
-                    </span>
-                  );
-                })()}
-                <div className="vp-explore-card-foot">
-                  <StarRating rating={loc.rating} px={12} />
-                  <span>{loc.distanceKm} km · {loc.upvotes} votes</span>
-                </div>
-              </button>
-            ))
-          )}
-        </div>
-      </aside>
+      <ExploreSidebar
+        mobileView={mobileView}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        categoryFilter={categoryFilter}
+        onCategoryChange={setCategoryFilter}
+        statusFilter={statusFilter}
+        onStatusChange={setStatusFilter}
+        sortBy={sortBy}
+        onSortChange={setSortBy}
+        filteredLocs={filteredLocs}
+        loading={loading}
+        errorMsg={resolvedErrorMsg}
+        onRetry={() => {
+          setErrorMsg('');
+          loadLocations();
+        }}
+        selectedLoc={selectedLoc}
+        onSelectLoc={(loc) => {
+          setSelectedLoc(loc);
+          setSearchParams({ focus: loc.id });
+          setMobileView('map');
+        }}
+        climate={climate}
+      />
 
       <div className={`vp-explore-map-stage${mobileView === 'list' ? ' is-hidden-mobile' : ''}`}>
         <div className="vp-map-toolbar">
@@ -637,56 +507,17 @@ export default function Explore() {
 
             <p className="vp-overlay-desc">{selectedLoc.description}</p>
 
-            <div className="vp-route-strip" aria-live="polite">
-              <div className="vp-route-summary">
-                <span className="vp-route-metrics">
-                  <Navigation size={14} aria-hidden="true" />
-                  {routeLoading
-                    ? 'Calculating road route...'
-                    : routeInfo
-                      ? `${routeInfo.distanceKm} km · ${formatDuration(routeInfo.durationMin)}${routeInfo.isFallback ? ' (est.)' : ''}`
-                      : 'Select start point on map'}
-                </span>
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  {routeInfo?.steps?.length > 0 && (
-                    <button
-                      type="button"
-                      className="vp-upvote-btn"
-                      style={{ minHeight: 28, padding: '3px 8px', fontSize: 11 }}
-                      onClick={() => setShowSteps((s) => !s)}
-                    >
-                      {showSteps ? 'Hide steps' : `Steps (${routeInfo.steps.length})`}
-                    </button>
-                  )}
-                  <a
-                    href={buildGoogleMapsDirectionsUrl(userOrigin, selectedLoc)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="vp-btn-dark"
-                    style={{ minHeight: 28, padding: '3px 9px', fontSize: 11 }}
-                  >
-                    Google Maps <ArrowUpRight size={12} aria-hidden="true" />
-                  </a>
-                </div>
-              </div>
-              <span style={{ fontSize: 11, color: 'var(--vp-muted)' }}>
-                {userOrigin.source === 'live'
-                  ? 'From your live GPS · Click anywhere on map to change start'
-                  : userOrigin.source === 'map'
-                    ? 'From custom map pin · Click My Location for live GPS'
-                    : 'From saved anchor · Click My Location or map to update start'}
-              </span>
-              {showSteps && routeInfo?.steps?.length > 0 && (
-                <ol className="vp-route-steps" data-lenis-prevent>
-                  {routeInfo.steps.map((step, i) => (
-                    <li key={`${step.instruction}-${i}`}>
-                      {step.instruction}
-                      {step.distanceKm > 0 ? ` (${step.distanceKm} km)` : ''}
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </div>
+            <TrailMetaBadges trailMeta={selectedLoc.trailMeta} compact />
+            <SpotWeatherForecast lat={selectedLoc.lat} lng={selectedLoc.lng} compact />
+
+            <RouteDirectionsPanel
+              userOrigin={userOrigin}
+              selectedLoc={selectedLoc}
+              routeLoading={routeLoading}
+              routeInfo={routeInfo}
+              showSteps={showSteps}
+              onToggleSteps={() => setShowSteps((s) => !s)}
+            />
 
             {activeWarning && (
               <div className="vp-alert vp-alert--warn" style={{ padding: '8px 11px', fontSize: 12 }}>

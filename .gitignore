@@ -4,3 +4,5 @@ build/
 dist/
 .shots/
 .agents/
+test-results/
+playwright-report/

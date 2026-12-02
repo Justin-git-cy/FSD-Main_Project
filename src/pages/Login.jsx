@@ -54,7 +54,7 @@ export default function Login() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [googleClientId, setGoogleClientId] = useState(
-    (process.env.REACT_APP_GOOGLE_CLIENT_ID || '').trim()
+    (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim()
   );
   const [googleReady, setGoogleReady] = useState(false);
   const [googleConfigChecked, setGoogleConfigChecked] = useState(false);

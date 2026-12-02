@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Compass, TrendingUp, PlusCircle, Settings, LogOut, LogIn, Sparkles, Award, Sun, Moon } from 'lucide-react';
+import { Compass, TrendingUp, PlusCircle, Settings, LogOut, LogIn, Sparkles, Award, Sun, Moon, WifiOff } from 'lucide-react';
 import { onScroll, startScroll, stopScroll } from '../engine';
 import WeatherSimulator from './WeatherSimulator';
 import './Navbar.css';
@@ -14,7 +14,7 @@ const navItems = [
 ];
 
 export default function Navbar() {
-  const { user, logout, theme, toggleTheme } = useAuth();
+  const { user, isOnline, logout, theme, toggleTheme } = useAuth();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const toggleBtnRef = useRef(null);
@@ -89,6 +89,25 @@ export default function Navbar() {
           </nav>
 
           <div className="vp-account-area">
+            {isOnline === false && (
+              <span
+                role="status"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  background: 'rgba(218, 128, 93, 0.2)',
+                  color: '#f4b59c',
+                  border: '1px solid rgba(218, 128, 93, 0.45)',
+                }}
+              >
+                <WifiOff size={12} aria-hidden="true" /> Offline
+              </span>
+            )}
             <button
               type="button"
               className="vp-theme-toggle"

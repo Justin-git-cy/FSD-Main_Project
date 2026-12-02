@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
@@ -16,15 +16,17 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
-  deleteLocation,
-  deleteReview,
-  fetchLocations,
-  fetchReviewsByUser,
-  fetchSavedLocations,
-  verifyLocation,
-} from '../utils/storage';
+  useDeleteLocationMutation,
+  useDeleteReviewMutation,
+  useLocations,
+  useSavedLocations,
+  useUserReviews,
+  useVerifyMutation,
+} from '../hooks/useViewPointQueries';
 import { useReveal } from '../engine';
+import { listOfflineDossierIds } from '../utils/offlineDossiers';
 import StarRating from '../components/StarRating';
+import PhotoUploader from '../components/PhotoUploader';
 import './Profile.css';
 
 export default function Profile() {
@@ -32,10 +34,16 @@ export default function Profile() {
   const pageRef = useRef(null);
 
   const [isEditing, setIsEditing] = useState(false);
-  const [allLocations, setAllLocations] = useState([]);
-  const [savedLocations, setSavedLocations] = useState([]);
-  const [userReviews, setUserReviews] = useState([]);
-  const [ledgerLoading, setLedgerLoading] = useState(false);
+
+  const userId = user?._id || user?.id;
+  const { data: allLocations = [], isLoading: locsLoading } = useLocations({}, { enabled: Boolean(user) });
+  const { data: userReviews = [], isLoading: revsLoading } = useUserReviews(userId);
+  const { data: savedLocations = [], isLoading: savedLoading } = useSavedLocations(Boolean(user));
+  const ledgerLoading = locsLoading || revsLoading || savedLoading;
+
+  const verifyMutation = useVerifyMutation();
+  const deleteLocationMutation = useDeleteLocationMutation();
+  const deleteReviewMutation = useDeleteReviewMutation();
 
   // Edit fields
   const [fullName, setFullName] = useState('');
@@ -43,34 +51,19 @@ export default function Profile() {
   const [bioText, setBioText] = useState('');
   const [validationError, setValidationError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [offlineIds, setOfflineIds] = useState([]);
 
-  const loadLedger = useCallback(async () => {
-    if (!user) return;
-    setLedgerLoading(true);
-    try {
-      const [locs, revs, saved] = await Promise.all([
-        fetchLocations(),
-        fetchReviewsByUser(user._id || user.id),
-        fetchSavedLocations(),
-      ]);
-      setAllLocations(locs);
-      setUserReviews(revs);
-      setSavedLocations(saved);
-    } catch {
-      // keep existing state on transient error
-    } finally {
-      setLedgerLoading(false);
-    }
-  }, [user]);
+  useEffect(() => {
+    listOfflineDossierIds().then(setOfflineIds).catch(() => {});
+  }, [savedLocations.length]);
 
   useEffect(() => {
     if (user) {
       setFullName(user.fullName || user.username);
       setAvatar(user.avatar || '');
       setBioText(user.bio || '');
-      loadLedger();
     }
-  }, [user, loadLedger]);
+  }, [user]);
 
   useReveal(pageRef, [allLocations.length, userReviews.length, savedLocations.length]);
 
@@ -125,8 +118,7 @@ export default function Profile() {
 
   const handleVerifyPending = async (locId, status = 'verified') => {
     try {
-      await verifyLocation(locId, status);
-      loadLedger();
+      await verifyMutation.mutateAsync({ locationId: locId, status });
     } catch {
       // ignore
     }
@@ -135,8 +127,7 @@ export default function Profile() {
   const handleDeleteSpot = async (locId, name) => {
     if (!window.confirm(`Delete "${name}" permanently?`)) return;
     try {
-      await deleteLocation(locId);
-      loadLedger();
+      await deleteLocationMutation.mutateAsync(locId);
     } catch {
       // ignore
     }
@@ -145,8 +136,7 @@ export default function Profile() {
   const handleDeleteReview = async (revId) => {
     if (!window.confirm('Delete this field note?')) return;
     try {
-      await deleteReview(revId);
-      loadLedger();
+      await deleteReviewMutation.mutateAsync({ reviewId });
     } catch {
       // ignore
     }
@@ -155,7 +145,6 @@ export default function Profile() {
   const handleUnsaveSpot = async (locId) => {
     try {
       await toggleSaved(locId);
-      setSavedLocations((prev) => prev.filter((item) => item.id !== locId));
     } catch {
       // ignore
     }
@@ -303,13 +292,12 @@ export default function Profile() {
                 </div>
               </div>
               <div className="vp-field">
-                <label htmlFor="prof-avatar" className="vp-label">Avatar URL</label>
-                <input
-                  id="prof-avatar"
-                  type="url"
-                  className="vp-input"
+                <PhotoUploader
                   value={avatar}
-                  onChange={(e) => setAvatar(e.target.value)}
+                  onChange={setAvatar}
+                  maxFiles={1}
+                  scope="avatar"
+                  label="Explorer Avatar"
                 />
               </div>
               <div className="vp-field">
@@ -391,8 +379,11 @@ export default function Profile() {
                       <div>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
                           <span className="vp-badge vp-badge--category">{loc.categoryName}</span>
+                          {offlineIds.includes(loc.id) && (
+                            <span className="vp-badge vp-badge--verified">Available Offline</span>
+                          )}
                           <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--vp-muted)' }}>
-                            ★ {loc.rating.toFixed(1)} · {loc.bestSeason}
+                            ★ {loc.rating == null ? 'New' : Number(loc.rating).toFixed(1)} · {loc.bestSeason}
                           </span>
                         </div>
                         <h3>{loc.name}</h3>

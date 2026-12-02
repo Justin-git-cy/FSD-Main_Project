@@ -11,6 +11,7 @@ const mongoose = require('mongoose');
 const config = require('./config');
 const routes = require('./routes');
 const errorHandler = require('./middleware/errorHandler');
+const { csrfOriginCheck } = require('./middleware/auth');
 
 const app = express();
 
@@ -20,7 +21,42 @@ app.set('trust proxy', 1);
 // ─── Security & Performance Middleware ───────────────────────
 app.use(
   helmet({
-    contentSecurityPolicy: false,
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: [
+          "'self'",
+          "'unsafe-inline'",
+          'https://accounts.google.com',
+        ],
+        styleSrc: [
+          "'self'",
+          "'unsafe-inline'",
+          'https://accounts.google.com',
+        ],
+        imgSrc: [
+          "'self'",
+          'data:',
+          'blob:',
+          'https://*.tile.openstreetmap.org',
+          'https://res.cloudinary.com',
+          'https://images.unsplash.com',
+          'https://api.dicebear.com',
+          'https://lh3.googleusercontent.com',
+        ],
+        connectSrc: [
+          "'self'",
+          'https://accounts.google.com',
+          'https://api.cloudinary.com',
+          'https://router.project-osrm.org',
+        ],
+        fontSrc: ["'self'", 'data:'],
+        frameSrc: ["'self'", 'https://accounts.google.com'],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+      },
+    },
     crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
     crossOriginResourcePolicy: { policy: 'cross-origin' },
   })
@@ -83,11 +119,15 @@ app.get('/api/health', (_req, res) => {
 });
 
 // ─── API Routes ──────────────────────────────────────────────
+app.use('/api', csrfOriginCheck);
 app.use('/api', routes);
 
-// ─── Production Frontend Static Serving ──────────────────────
+// ─── Production / E2E Frontend Static Serving ────────────────
 const clientBuildDir = path.resolve(__dirname, '../../build');
-if (config.nodeEnv === 'production' && fs.existsSync(clientBuildDir)) {
+if (
+  (config.nodeEnv === 'production' || process.env.SERVE_CLIENT_BUILD === 'true') &&
+  fs.existsSync(clientBuildDir)
+) {
   app.use(express.static(clientBuildDir));
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();

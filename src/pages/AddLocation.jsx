@@ -8,8 +8,12 @@ import {
   Send,
   ShieldAlert,
 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext';
 import { addLocation, fetchCategories } from '../utils/storage';
+import { parseGpxToGeoJson } from '../utils/gpx';
+import FieldMap from '../components/map/FieldMap';
+import PhotoUploader from '../components/PhotoUploader';
 import './AddLocation.css';
 
 const DEFAULT_IMG =
@@ -17,10 +21,9 @@ const DEFAULT_IMG =
 
 export default function AddLocation() {
   const { user, authLoading } = useAuth();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const mapRef = useRef(null);
   const mapInstanceRef = useRef(null);
-  const markerRef = useRef(null);
 
   const [categories, setCategories] = useState([]);
   const [formData, setFormData] = useState({
@@ -30,18 +33,29 @@ export default function AddLocation() {
     description: '',
     lat: '12.9716',
     lng: '77.5946',
-    imageUrl: '',
+    images: [],
     bestSeason: 'Winter',
     summerSuitability: '0.6',
     monsoonSuitability: '0.5',
     winterSuitability: '0.9',
     rainyWarning: '',
     sunnyWarning: '',
+    distanceKm: '',
+    elevationGainM: '',
+    durationHours: '',
+    trailType: 'out-and-back',
+    permitRequired: 'none',
+    permitUrl: '',
+    entryTimings: '',
+    parkingAvailable: true,
+    waterSource: false,
   });
 
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [trailGeometry, setTrailGeometry] = useState(null);
+  const [gpxError, setGpxError] = useState('');
 
   useEffect(() => {
     fetchCategories()
@@ -53,61 +67,20 @@ export default function AddLocation() {
       .catch(() => {});
   }, []);
 
-  // Interactive Click-to-Pin Map
-  useEffect(() => {
-    if (!user || !mapRef.current || !window.L) return undefined;
+  const handleMapClick = ({ lat, lng }) => {
+    setFormData((prev) => ({
+      ...prev,
+      lat: lat.toFixed(4),
+      lng: lng.toFixed(4),
+    }));
+  };
 
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.remove();
-      mapInstanceRef.current = null;
-    }
-
-    const startLat = parseFloat(formData.lat) || 12.9716;
-    const startLng = parseFloat(formData.lng) || 77.5946;
-    const map = window.L.map(mapRef.current).setView([startLat, startLng], 10);
-    mapInstanceRef.current = map;
-
-    window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 18,
-      attribution: '© OpenStreetMap contributors',
-    }).addTo(map);
-
-    const icon = window.L.divIcon({
-      html: `<div style="width:20px;height:20px;border-radius:50%;background:#c2d67b;border:3px solid #131a16;box-shadow:0 3px 8px rgba(0,0,0,.45);"></div>`,
-      className: 'vp-pin-picker',
-      iconSize: [20, 20],
-      iconAnchor: [10, 10],
-    });
-
-    const marker = window.L.marker([startLat, startLng], { icon }).addTo(map);
-    markerRef.current = marker;
-
-    map.on('click', (e) => {
-      const { lat, lng } = e.latlng;
-      setFormData((prev) => ({
-        ...prev,
-        lat: lat.toFixed(4),
-        lng: lng.toFixed(4),
-      }));
-    });
-
-    return () => {
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
-        mapInstanceRef.current = null;
-      }
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
-
-  // Sync typed coordinates to map marker
-  useEffect(() => {
-    const lat = parseFloat(formData.lat);
-    const lng = parseFloat(formData.lng);
-    if (!isNaN(lat) && !isNaN(lng) && markerRef.current) {
-      markerRef.current.setLatLng([lat, lng]);
-    }
-  }, [formData.lat, formData.lng]);
+  const parsedLat = parseFloat(formData.lat);
+  const parsedLng = parseFloat(formData.lng);
+  const pinPosition =
+    Number.isFinite(parsedLat) && Number.isFinite(parsedLng)
+      ? { lat: parsedLat, lng: parsedLng }
+      : null;
 
   const handleChange = (e) => {
     setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
@@ -161,6 +134,17 @@ export default function AddLocation() {
     if (formData.sunnyWarning.trim()) weatherWarnings.sunny = formData.sunnyWarning.trim();
 
     const selectedCat = categories.find((c) => c.id === formData.categoryId);
+    const trailMeta = {};
+    if (formData.distanceKm) trailMeta.distanceKm = parseFloat(formData.distanceKm);
+    if (formData.elevationGainM) trailMeta.elevationGainM = parseFloat(formData.elevationGainM);
+    if (formData.durationHours) trailMeta.durationHours = parseFloat(formData.durationHours);
+    trailMeta.trailType = formData.trailType;
+    trailMeta.permitRequired = formData.permitRequired;
+    if (formData.permitUrl.trim()) trailMeta.permitUrl = formData.permitUrl.trim();
+    if (formData.entryTimings.trim()) trailMeta.entryTimings = formData.entryTimings.trim();
+    trailMeta.parkingAvailable = Boolean(formData.parkingAvailable);
+    trailMeta.waterSource = Boolean(formData.waterSource);
+
     const newLoc = {
       name: formData.name.trim(),
       category: selectedCat?.mongoId || formData.categoryId,
@@ -169,7 +153,7 @@ export default function AddLocation() {
       description: formData.description.trim(),
       lat: parseFloat(formData.lat),
       lng: parseFloat(formData.lng),
-      images: formData.imageUrl.trim() ? [formData.imageUrl.trim()] : [],
+      images: formData.images,
       bestSeason: formData.bestSeason,
       seasonalSuitability: {
         summer: parseFloat(formData.summerSuitability),
@@ -177,10 +161,13 @@ export default function AddLocation() {
         winter: parseFloat(formData.winterSuitability),
       },
       weatherWarnings,
+      trailMeta,
+      ...(trailGeometry ? { trailGeometry } : {}),
     };
 
     try {
       const added = await addLocation(newLoc);
+      queryClient.invalidateQueries({ queryKey: ['locations'] });
       navigate(`/location/${added.id || added._id}`);
     } catch (err) {
       setSubmitError(err.message || 'Could not publish location. Please try again.');
@@ -374,15 +361,12 @@ export default function AddLocation() {
 
               <div className="vp-form-row-2">
                 <div className="vp-field">
-                  <label htmlFor="loc-img" className="vp-label">Photo URL (Optional)</label>
-                  <input
-                    id="loc-img"
-                    type="url"
-                    name="imageUrl"
-                    className="vp-input"
-                    value={formData.imageUrl}
-                    onChange={handleChange}
-                    placeholder="https://images.unsplash.com/..."
+                  <PhotoUploader
+                    value={formData.images}
+                    onChange={(nextImages) => setFormData((prev) => ({ ...prev, images: nextImages }))}
+                    maxFiles={5}
+                    scope="trail"
+                    label="Trail Photos"
                   />
                 </div>
                 <div className="vp-field">
@@ -486,6 +470,142 @@ export default function AddLocation() {
               </div>
             </div>
 
+            <div className="vp-form-section">
+              <h2>04 / Trail Telemetry &amp; Access Permits</h2>
+              <div className="vp-form-row-3">
+                <div className="vp-field">
+                  <label htmlFor="meta-dist" className="vp-label">Distance (km)</label>
+                  <input
+                    id="meta-dist"
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    name="distanceKm"
+                    className="vp-input"
+                    value={formData.distanceKm}
+                    onChange={handleChange}
+                    placeholder="e.g. 4.5"
+                  />
+                </div>
+                <div className="vp-field">
+                  <label htmlFor="meta-elev" className="vp-label">Elevation Gain (m)</label>
+                  <input
+                    id="meta-elev"
+                    type="number"
+                    min="0"
+                    name="elevationGainM"
+                    className="vp-input"
+                    value={formData.elevationGainM}
+                    onChange={handleChange}
+                    placeholder="e.g. 420"
+                  />
+                </div>
+                <div className="vp-field">
+                  <label htmlFor="meta-dur" className="vp-label">Est. Duration (hrs)</label>
+                  <input
+                    id="meta-dur"
+                    type="number"
+                    step="0.5"
+                    min="0.25"
+                    name="durationHours"
+                    className="vp-input"
+                    value={formData.durationHours}
+                    onChange={handleChange}
+                    placeholder="e.g. 3.5"
+                  />
+                </div>
+              </div>
+
+              <div className="vp-form-row-2">
+                <div className="vp-field">
+                  <label htmlFor="meta-permit" className="vp-label">Forest / Heritage Permit</label>
+                  <select
+                    id="meta-permit"
+                    name="permitRequired"
+                    className="vp-select"
+                    value={formData.permitRequired}
+                    onChange={handleChange}
+                  >
+                    <option value="none">No permit required</option>
+                    <option value="aranya-vihara">Aranya Vihara (Karnataka EcoTourism)</option>
+                    <option value="local-forest-checkpost">Local Forest Checkpost</option>
+                    <option value="asi-ticket">ASI Heritage Ticket</option>
+                  </select>
+                </div>
+                <div className="vp-field">
+                  <label htmlFor="meta-timings" className="vp-label">Entry Timings / Cutoff</label>
+                  <input
+                    id="meta-timings"
+                    type="text"
+                    name="entryTimings"
+                    className="vp-input"
+                    value={formData.entryTimings}
+                    onChange={handleChange}
+                    placeholder="e.g. 06:00 AM – 09:30 AM entry cutoff"
+                  />
+                </div>
+              </div>
+
+              <div className="vp-form-row-2">
+                <label className="vp-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={formData.parkingAvailable}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, parkingAvailable: e.target.checked }))}
+                  />
+                  Parking available near trailhead
+                </label>
+                <label className="vp-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={formData.waterSource}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, waterSource: e.target.checked }))}
+                  />
+                  Drinking water available on site
+                </label>
+              </div>
+
+              <div className="vp-field">
+                <label htmlFor="meta-gpx" className="vp-label">Optional Hiking Path (.gpx file)</label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                  <input
+                    id="meta-gpx"
+                    type="file"
+                    accept=".gpx,application/gpx+xml,text/xml"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setGpxError('');
+                      try {
+                        const text = await file.text();
+                        const geo = parseGpxToGeoJson(text);
+                        setTrailGeometry(geo);
+                        const [firstLng, firstLat] = geo.coordinates[0];
+                        setFormData((prev) => ({
+                          ...prev,
+                          lat: firstLat.toFixed(4),
+                          lng: firstLng.toFixed(4),
+                        }));
+                      } catch (err) {
+                        setGpxError(err.message || 'Invalid GPX file');
+                      }
+                    }}
+                  />
+                  {trailGeometry && (
+                    <button
+                      type="button"
+                      className="vp-btn-secondary"
+                      style={{ minHeight: 30, padding: '3px 10px', fontSize: 12 }}
+                      onClick={() => setTrailGeometry(null)}
+                    >
+                      Clear GPX ({trailGeometry.coordinates.length} pts)
+                    </button>
+                  )}
+                </div>
+                {gpxError && <span className="vp-error-text">{gpxError}</span>}
+              </div>
+            </div>
+
             {submitError && (
               <div className="vp-alert vp-alert--danger" role="alert">
                 <ShieldAlert size={16} aria-hidden="true" />
@@ -520,7 +640,17 @@ export default function AddLocation() {
               <p style={{ margin: '8px 0 12px', fontSize: 13, color: 'var(--vp-muted)' }}>
                 Click anywhere around Bangalore to auto-fill latitude and longitude.
               </p>
-              <div ref={mapRef} className="vp-pin-map" data-lenis-prevent />
+              <FieldMap
+                center={[parsedLat || 12.9716, parsedLng || 77.5946]}
+                zoom={10}
+                className="vp-pin-map"
+                pinPosition={pinPosition}
+                trailGeometry={trailGeometry}
+                onMapClick={handleMapClick}
+                onMapReady={(map) => {
+                  mapInstanceRef.current = map;
+                }}
+              />
               <div style={{ marginTop: 10, fontSize: 12, fontWeight: 700, color: 'var(--vp-ink)' }}>
                 Pinned: {formData.lat}° N, {formData.lng}° E
               </div>
@@ -531,7 +661,7 @@ export default function AddLocation() {
                 <PlusCircle size={13} aria-hidden="true" /> Live Card Preview
               </span>
               <div className="vp-preview-card" style={{ marginTop: 12 }}>
-                <img src={formData.imageUrl.trim() || DEFAULT_IMG} alt="Preview" />
+                <img src={formData.images[0] || DEFAULT_IMG} alt="Preview" />
                 <div className="vp-preview-body">
                   <div style={{ display: 'flex', gap: 6 }}>
                     <span className="vp-badge vp-badge--category">

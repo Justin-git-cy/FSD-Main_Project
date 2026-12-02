@@ -100,7 +100,7 @@ exports.getSavedLocations = asyncHandler(async (req, res) => {
   );
 });
 
-// @desc    Toggle bookmark/save for a location
+// @desc    Toggle bookmark/save for a location (atomic array toggle)
 // @route   POST /api/users/me/saved/:locationId
 exports.toggleSavedLocation = asyncHandler(async (req, res) => {
   const { locationId } = req.params;
@@ -113,29 +113,36 @@ exports.toggleSavedLocation = asyncHandler(async (req, res) => {
     throw new ApiError(404, 'Location not found');
   }
 
-  const user = await User.findById(req.user._id);
-  const alreadySaved = user.savedLocations.some(
-    (id) => id.toString() === locationId.toString()
+  const locObjId = new mongoose.Types.ObjectId(locationId);
+  const updatedUser = await User.findByIdAndUpdate(
+    req.user._id,
+    [
+      {
+        $set: {
+          savedLocations: {
+            $cond: [
+              { $in: [locObjId, { $ifNull: ['$savedLocations', []] }] },
+              { $setDifference: [{ $ifNull: ['$savedLocations', []] }, [locObjId]] },
+              { $setUnion: [{ $ifNull: ['$savedLocations', []] }, [locObjId]] },
+            ],
+          },
+        },
+      },
+    ],
+    { new: true }
   );
 
-  if (alreadySaved) {
-    user.savedLocations = user.savedLocations.filter(
-      (id) => id.toString() !== locationId.toString()
-    );
-  } else {
-    user.savedLocations.push(locationId);
-  }
-
-  await user.save();
+  const savedIds = (updatedUser?.savedLocations || []).map((id) => id.toString());
+  const isSaved = savedIds.includes(locationId.toString());
 
   res.status(200).json(
     new ApiResponse(
       200,
       {
-        saved: !alreadySaved,
-        savedLocations: user.savedLocations.map((id) => id.toString()),
+        saved: isSaved,
+        savedLocations: savedIds,
       },
-      alreadySaved ? 'Removed from saved spots' : 'Saved to your trail ledger'
+      isSaved ? 'Saved to your trail ledger' : 'Removed from saved spots'
     )
   );
 });

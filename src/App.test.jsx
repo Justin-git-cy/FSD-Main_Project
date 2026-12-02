@@ -1,4 +1,5 @@
 import React from 'react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import {
@@ -15,11 +16,14 @@ import {
 } from './utils/routing';
 import { AuthProvider } from './context/AuthContext';
 import Navbar from './components/Navbar';
+import StarRating from './components/StarRating';
+import TrailMetaBadges from './components/TrailMetaBadges';
+import { exportGeoJsonToGpx, parseGpxToGeoJson } from './utils/gpx';
 
-jest.mock('./engine', () => ({
+vi.mock('./engine', () => ({
   onScroll: () => () => {},
-  startScroll: jest.fn(),
-  stopScroll: jest.fn(),
+  startScroll: vi.fn(),
+  stopScroll: vi.fn(),
 }));
 
 const SAMPLE_SAVANDURGA = normalizeLocation({
@@ -61,20 +65,27 @@ const SAMPLE_RUINS = normalizeLocation({
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
-  global.fetch = jest.fn(() =>
-    Promise.resolve({
+  global.fetch = vi.fn((url) => {
+    if (String(url).includes('/auth/me')) {
+      return Promise.resolve({
+        ok: false,
+        status: 401,
+        json: () => Promise.resolve({ success: false, message: 'Not authenticated' }),
+      });
+    }
+    return Promise.resolve({
       ok: true,
       json: () =>
         Promise.resolve({
           success: true,
           data: { season: 'winter', weather: 'sunny', temperature: '24°C', live: true },
         }),
-    })
-  );
+    });
+  });
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe('ViewPoint Functional Verification Suite', () => {
@@ -175,38 +186,33 @@ describe('ViewPoint Functional Verification Suite', () => {
     expect(localStorage.getItem('viewpoint_theme')).toBe('light');
   });
 
-  test('Road routing parses OSRM geometry/steps, formats duration, and falls back when offline', async () => {
+  test('Road routing consumes /api/routing proxy response and falls back when offline', async () => {
     expect(formatDuration(45)).toBe('45 min');
     expect(formatDuration(78)).toBe('1 hr 18 min');
     expect(
       buildGoogleMapsDirectionsUrl({ lat: 12.97, lng: 77.6 }, { lat: 12.91, lng: 77.29 })
     ).toContain('origin=12.97,77.6&destination=12.91,77.29');
 
-    global.fetch = jest.fn(() =>
+    global.fetch = vi.fn(() =>
       Promise.resolve({
         ok: true,
         json: () =>
           Promise.resolve({
-            routes: [
-              {
-                distance: 42300,
-                duration: 4320,
-                geometry: {
-                  coordinates: [
-                    [77.6, 12.97],
-                    [77.29, 12.91],
-                  ],
-                },
-                legs: [
-                  {
-                    steps: [
-                      { distance: 1200, name: 'Mysore Rd', maneuver: { type: 'depart', modifier: 'west' } },
-                      { distance: 0, name: '', maneuver: { type: 'arrive' } },
-                    ],
-                  },
-                ],
-              },
-            ],
+            success: true,
+            data: {
+              coords: [
+                [12.97, 77.6],
+                [12.91, 77.29],
+              ],
+              distanceKm: 42.3,
+              durationMin: 72,
+              steps: [
+                { instruction: 'Head west on Mysore Rd', distanceKm: 1.2 },
+                { instruction: 'Arrive at destination', distanceKm: 0 },
+              ],
+              provider: 'osrm',
+              isFallback: false,
+            },
           }),
       })
     );
@@ -218,9 +224,56 @@ describe('ViewPoint Functional Verification Suite', () => {
     expect(route.coords[0]).toEqual([12.97, 77.6]);
     expect(route.steps).toHaveLength(2);
 
-    global.fetch = jest.fn(() => Promise.reject(new Error('offline')));
+    global.fetch = vi.fn(() => Promise.reject(new Error('offline')));
     const fallback = await fetchRoadRoute({ lat: 12.97, lng: 77.6 }, { lat: 12.91, lng: 77.29 });
     expect(fallback.isFallback).toBe(true);
     expect(fallback.coords).toHaveLength(2);
+  });
+
+  test('StarRating displays "New" when rating is null instead of synthetic 4.0', () => {
+    render(<StarRating rating={null} />);
+    expect(screen.getByText('New')).toBeInTheDocument();
+    expect(screen.getByLabelText('Not yet rated')).toBeInTheDocument();
+  });
+
+  test('TrailMetaBadges renders Karnataka Aranya Vihara permit link and trail telemetry', () => {
+    render(
+      <TrailMetaBadges
+        trailMeta={{
+          distanceKm: 4.5,
+          elevationGainM: 420,
+          durationHours: 3.5,
+          permitRequired: 'aranya-vihara',
+          permitUrl: 'https://aranyavihara.karnataka.gov.in/',
+          entryTimings: '06:00 AM – 09:30 AM',
+          parkingAvailable: true,
+          waterSource: false,
+        }}
+      />
+    );
+
+    expect(screen.getByText('4.5 km')).toBeInTheDocument();
+    expect(screen.getByText('+420 m gain')).toBeInTheDocument();
+    const permitLink = screen.getByRole('link', { name: /Aranya Vihara Forest Permit Required/i });
+    expect(permitLink).toHaveAttribute('href', 'https://aranyavihara.karnataka.gov.in/');
+  });
+
+  test('GPX parser and exporter round-trip trackpoints cleanly into GeoJSON LineString', () => {
+    const sampleGeo = {
+      type: 'LineString',
+      coordinates: [
+        [77.2912, 12.9118],
+        [77.2925, 12.9136],
+        [77.2936, 12.9157],
+      ],
+    };
+    const gpxXml = exportGeoJsonToGpx('Savandurga Monolith', sampleGeo);
+    expect(gpxXml).toContain('<gpx version="1.1"');
+    expect(gpxXml).toContain('<trkpt lat="12.9118" lon="77.2912">');
+
+    const parsed = parseGpxToGeoJson(gpxXml);
+    expect(parsed.type).toBe('LineString');
+    expect(parsed.coordinates).toHaveLength(3);
+    expect(parsed.coordinates[0]).toEqual([77.2912, 12.9118]);
   });
 });

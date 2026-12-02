@@ -36,9 +36,20 @@ const locationSchema = new mongoose.Schema(
       min: -180,
       max: 180,
     },
+    geo: {
+      type: {
+        type: String,
+        enum: ['Point'],
+        default: 'Point',
+      },
+      coordinates: {
+        type: [Number], // [lng, lat]
+        default: undefined,
+      },
+    },
     rating: {
       type: Number,
-      default: 4.0,
+      default: null,
       min: 0,
       max: 5,
     },
@@ -82,6 +93,36 @@ const locationSchema = new mongoose.Schema(
       of: String,
       default: {},
     },
+    trailMeta: {
+      distanceKm: { type: Number, min: 0, max: 100 },
+      elevationGainM: { type: Number, min: 0, max: 5000 },
+      durationHours: { type: Number, min: 0.25, max: 48 },
+      trailType: {
+        type: String,
+        enum: ['out-and-back', 'loop', 'point-to-point', 'site-visit'],
+        default: 'out-and-back',
+      },
+      permitRequired: {
+        type: String,
+        enum: ['none', 'aranya-vihara', 'asi-ticket', 'local-forest-checkpost'],
+        default: 'none',
+      },
+      permitUrl: { type: String, trim: true, default: '' },
+      entryTimings: { type: String, trim: true, maxlength: 120, default: '' },
+      parkingAvailable: { type: Boolean, default: true },
+      waterSource: { type: Boolean, default: false },
+    },
+    trailGeometry: {
+      type: {
+        type: String,
+        enum: ['LineString'],
+        default: undefined,
+      },
+      coordinates: {
+        type: [[Number]], // [[lng, lat], ...]
+        default: undefined,
+      },
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
@@ -93,7 +134,19 @@ const locationSchema = new mongoose.Schema(
   }
 );
 
+// Keep GeoJSON Point synchronized with lat/lng before validation & indexing
+locationSchema.pre('validate', function syncGeoPoint(next) {
+  if (Number.isFinite(this.lat) && Number.isFinite(this.lng)) {
+    this.geo = {
+      type: 'Point',
+      coordinates: [this.lng, this.lat],
+    };
+  }
+  next();
+});
+
 // Index for geo queries, filtering, and text search
+locationSchema.index({ geo: '2dsphere' });
 locationSchema.index({ lat: 1, lng: 1 });
 locationSchema.index({ verificationStatus: 1, upvotes: -1 });
 locationSchema.index({ name: 'text', description: 'text' });

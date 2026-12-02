@@ -7,7 +7,7 @@
 - **Job:** Help visitors choose a place to explore, then invite them to contribute useful local knowledge.
 - **Primary action:** Explore the map. Sharing a place is the secondary action.
 - **Assumption:** Existing seeded places and ratings are demo content. Keep them clearly editable and replace them with verified community information before a public launch.
-- **Stack:** Existing React 19 and React Router application with GSAP ScrollTrigger for the pinned, scroll scrubbed story and hero transition. This preserves current routes, local data, and the shared weather simulator.
+- **Stack:** React 19 + Vite 6 + React Router v6 (`React.lazy` routes) + TanStack Query + GSAP ScrollTrigger for the pinned, scroll scrubbed story and hero transition, plus bundled Leaflet (`FieldMap`) and `vite-plugin-pwa` offline support.
 
 ## Concept card
 
@@ -55,4 +55,4 @@ Chosen: **Contour field guide**, because one map language can carry discovery, l
 
 ## Content and limitations
 
-The database currently seeds locations and sample ratings. The UI labels them as community notes, but those records are not independently verified as current real world information. Review location access, accuracy, safety guidance, and imagery before publishing. Weather values are simulated, not live forecasts.
+The database seeds Bangalore locations, trail telemetry, sample GPX paths, and starter community reviews (`rating` resets to `null` / `"New"` whenever a spot has zero reviews). Live current conditions and 3-day forecasts come from Open-Meteo (with seasonal defaults when offline), while the header bar also includes a planning simulator for exploring future seasons. Bookmarked dossiers can be cached offline via IndexedDB and Service Worker, though explorers should always confirm live forest department (`Aranya Vihara`) slots, access rules, and on-site conditions before setting out.

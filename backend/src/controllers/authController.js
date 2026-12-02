@@ -107,7 +107,7 @@ exports.register = asyncHandler(async (req, res) => {
   res.status(201).json(
     new ApiResponse(
       201,
-      { user: formatUserResponse(user), token },
+      { user: formatUserResponse(user) },
       'Account created successfully'
     )
   );
@@ -149,7 +149,7 @@ exports.login = asyncHandler(async (req, res) => {
   res.status(200).json(
     new ApiResponse(
       200,
-      { user: formatUserResponse(user), token },
+      { user: formatUserResponse(user) },
       'Signed in successfully'
     )
   );
@@ -186,11 +186,15 @@ exports.googleAuth = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'Google account did not provide a valid email address');
   }
 
+  if (payload.email_verified !== true) {
+    throw new ApiError(403, 'Google account email must be verified before signing in.');
+  }
+
   const googleId = payload.sub;
   const email = payload.email.toLowerCase();
   const fullName = payload.name || email.split('@')[0];
   const picture = payload.picture || '';
-  const emailVerified = Boolean(payload.email_verified);
+  const emailVerified = true;
 
   let user = await User.findOne({ $or: [{ googleId }, { email }] });
 
@@ -233,7 +237,7 @@ exports.googleAuth = asyncHandler(async (req, res) => {
   res.status(200).json(
     new ApiResponse(
       200,
-      { user: formatUserResponse(user), token },
+      { user: formatUserResponse(user) },
       'Signed in with Google successfully'
     )
   );

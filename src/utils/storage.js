@@ -1,4 +1,4 @@
-import { apiRequest, getAuthToken } from './api';
+import { apiRequest } from './api';
 
 const DEFAULT_FALLBACK_IMAGE =
   'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=800&q=80';
@@ -65,7 +65,7 @@ export const normalizeLocation = (loc) => {
     createdByName,
     lat: Number(loc.lat),
     lng: Number(loc.lng),
-    rating: Number(loc.rating || 4.0),
+    rating: loc.rating === null || loc.rating === undefined ? null : Number(loc.rating),
     reviewCount: Number(loc.reviewCount || 0),
     upvotes: Number(loc.upvotes || 0),
     hasUpvoted: Boolean(loc.hasUpvoted),
@@ -80,6 +80,8 @@ export const normalizeLocation = (loc) => {
       winter: 0.8,
     },
     weatherWarnings: loc.weatherWarnings || {},
+    trailMeta: loc.trailMeta || null,
+    trailGeometry: loc.trailGeometry?.coordinates?.length >= 2 ? loc.trailGeometry : null,
   };
 };
 
@@ -92,6 +94,8 @@ export const fetchLocations = async (params = {}) => {
   if (params.difficulty && params.difficulty !== 'all') qs.set('difficulty', params.difficulty);
   if (params.search) qs.set('search', params.search);
   if (params.sort) qs.set('sort', params.sort);
+  if (params.page) qs.set('page', String(params.page));
+  if (params.limit) qs.set('limit', String(params.limit));
 
   const queryStr = qs.toString() ? `?${qs.toString()}` : '';
   const json = await apiRequest(`/locations${queryStr}`);
@@ -102,6 +106,17 @@ export const fetchLocationById = async (id) => {
   if (!id) return null;
   const json = await apiRequest(`/locations/${encodeURIComponent(id)}`);
   return normalizeLocation(json.data);
+};
+
+export const fetchNearbyLocations = async (id, { maxKm = 80, limit = 3 } = {}) => {
+  if (!id) return [];
+  const json = await apiRequest(
+    `/locations/${encodeURIComponent(id)}/nearby?maxKm=${encodeURIComponent(maxKm)}&limit=${encodeURIComponent(limit)}`
+  );
+  return (json.data || []).map((loc) => ({
+    ...normalizeLocation(loc),
+    distanceKm: Number(loc.distanceKm || 0),
+  }));
 };
 
 export const addLocation = async (location) => {
@@ -228,6 +243,13 @@ export const fetchLiveWeather = async (lat = 12.9716, lng = 77.5946) => {
   return json.data;
 };
 
+export const fetchSpotWeather = async (lat, lng) => {
+  const json = await apiRequest(
+    `/weather?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}&forecast=1`
+  );
+  return json.data;
+};
+
 export const getWeather = () => {
   try {
     const saved = JSON.parse(sessionStorage.getItem(KEYS.WEATHER));
@@ -293,16 +315,16 @@ export const cachePreferencesLocally = (preferences) => {
 export const savePreferences = async (preferences) => {
   const merged = cachePreferencesLocally(preferences);
 
-  if (getAuthToken()) {
-    try {
-      const json = await apiRequest('/users/me/preferences', {
-        method: 'PUT',
-        body: merged,
-      });
-      if (json?.data) {
-        return cachePreferencesLocally(json.data);
-      }
-    } catch (err) {
+  try {
+    const json = await apiRequest('/users/me/preferences', {
+      method: 'PUT',
+      body: merged,
+    });
+    if (json?.data) {
+      return cachePreferencesLocally(json.data);
+    }
+  } catch (err) {
+    if (err.status && err.status !== 401) {
       console.warn('Could not sync preferences to server:', err.message);
     }
   }
