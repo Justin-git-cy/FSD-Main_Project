@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
   ArrowUpRight,
   Award,
+  Bookmark,
   Check,
   CheckCircle,
   Compass,
@@ -14,9 +15,12 @@ import {
   MessageSquarePlus,
   ShieldAlert,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
+  deleteLocation,
+  deleteReview,
   fetchLocationById,
   fetchLocations,
   fetchReviewsForLocation,
@@ -33,7 +37,8 @@ import './LocationDetail.css';
 
 export default function LocationDetail() {
   const { id } = useParams();
-  const { user } = useAuth();
+  const { user, toggleSaved } = useAuth();
+  const navigate = useNavigate();
   const pageRef = useRef(null);
   const mapRef = useRef(null);
   const mapInstanceRef = useRef(null);
@@ -42,6 +47,7 @@ export default function LocationDetail() {
   const [allLocations, setAllLocations] = useState([]);
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [activeImage, setActiveImage] = useState(0);
   const [copiedCoords, setCopiedCoords] = useState(false);
   const [climate, setClimate] = useState(getWeather());
@@ -57,19 +63,29 @@ export default function LocationDetail() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
-    const [locData, locsList] = await Promise.all([
-      fetchLocationById(id),
-      fetchLocations(),
-    ]);
-    setLocation(locData);
-    setAllLocations(locsList);
-    setActiveImage(0);
+    setLoadError('');
+    try {
+      const [locData, locsList] = await Promise.all([
+        fetchLocationById(id),
+        fetchLocations({ status: 'verified' }),
+      ]);
+      setLocation(locData);
+      setAllLocations(locsList);
+      setActiveImage(0);
 
-    if (locData) {
-      const revs = await fetchReviewsForLocation(locData._id || locData.id);
-      setReviews(revs);
+      if (locData) {
+        const revs = await fetchReviewsForLocation(locData._id || locData.id);
+        setReviews(revs);
+      }
+    } catch (err) {
+      if (err.status === 404) {
+        setLocation(null);
+      } else {
+        setLoadError(err.message || 'Unable to load location dossier.');
+      }
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, [id]);
 
   useEffect(() => {
@@ -153,14 +169,59 @@ export default function LocationDetail() {
 
   const handleUpvote = async () => {
     if (!location) return;
-    const updated = await upvoteLocation(location.id);
-    if (updated) setLocation(updated);
+    if (!user) {
+      navigate('/login', { state: { from: `/location/${id}` } });
+      return;
+    }
+    try {
+      const updated = await upvoteLocation(location.id);
+      if (updated) setLocation(updated);
+    } catch (err) {
+      setReviewStatus({ type: 'danger', message: err.message || 'Could not record upvote.' });
+    }
+  };
+
+  const handleToggleSave = async () => {
+    if (!location) return;
+    if (!user) {
+      navigate('/login', { state: { from: `/location/${id}` } });
+      return;
+    }
+    try {
+      await toggleSaved(location.id);
+    } catch (err) {
+      setReviewStatus({ type: 'danger', message: err.message || 'Could not update saved list.' });
+    }
   };
 
   const handleVerify = async () => {
     if (!location) return;
-    const updated = await verifyLocation(location.id);
-    if (updated) setLocation(updated);
+    try {
+      const updated = await verifyLocation(location.id, 'verified');
+      if (updated) setLocation(updated);
+    } catch (err) {
+      setReviewStatus({ type: 'danger', message: err.message || 'Could not verify spot.' });
+    }
+  };
+
+  const handleDeleteLocation = async () => {
+    if (!location || !window.confirm(`Delete "${location.name}" and all its reviews?`)) return;
+    try {
+      await deleteLocation(location.id);
+      navigate('/explore', { replace: true });
+    } catch (err) {
+      setReviewStatus({ type: 'danger', message: err.message || 'Could not delete location.' });
+    }
+  };
+
+  const handleDeleteReview = async (reviewId) => {
+    if (!window.confirm('Delete your field note?')) return;
+    try {
+      await deleteReview(reviewId);
+      await loadData();
+    } catch (err) {
+      setReviewStatus({ type: 'danger', message: err.message || 'Could not delete review.' });
+    }
   };
 
   const handleCopyCoords = () => {
@@ -184,23 +245,22 @@ export default function LocationDetail() {
     setSubmittingReview(true);
     setReviewStatus({ type: '', message: '' });
 
-    const res = await submitReview({
-      location: location._id || location.id,
-      user: user._id || user.id || user.username,
-      rating: reviewRating,
-      comment: reviewComment.trim(),
-    });
-
-    setSubmittingReview(false);
-    if (res.success) {
+    try {
+      await submitReview({
+        location: location._id || location.id,
+        rating: reviewRating,
+        comment: reviewComment.trim(),
+      });
       setReviewComment('');
       setReviewStatus({
         type: 'ok',
-        message: 'Field note saved to MongoDB and community rating updated.',
+        message: 'Field note saved and community rating updated.',
       });
       await loadData();
-    } else {
-      setReviewStatus({ type: 'danger', message: res.message || 'Could not save review.' });
+    } catch (err) {
+      setReviewStatus({ type: 'danger', message: err.message || 'Could not save review.' });
+    } finally {
+      setSubmittingReview(false);
     }
   };
 
@@ -224,17 +284,33 @@ export default function LocationDetail() {
           <div className="vp-container">
             <div className="vp-empty-state">
               <Compass size={34} />
-              <h1>Field Dossier Not Found</h1>
-              <p>We could not locate this spot in the ViewPoint database. Return to the atlas to choose another route.</p>
-              <Link to="/explore" className="vp-btn-dark">
-                <ArrowLeft size={16} /> Back to Explore Map
-              </Link>
+              <h1>{loadError ? 'Connection Error' : 'Field Dossier Not Found'}</h1>
+              <p>
+                {loadError ||
+                  'We could not locate this spot in the ViewPoint database. Return to the atlas to choose another route.'}
+              </p>
+              <div style={{ display: 'flex', gap: 10 }}>
+                {loadError && (
+                  <button type="button" className="vp-btn-secondary" onClick={loadData}>
+                    Retry
+                  </button>
+                )}
+                <Link to="/explore" className="vp-btn-dark">
+                  <ArrowLeft size={16} /> Back to Explore Map
+                </Link>
+              </div>
             </div>
           </div>
         </section>
       </div>
     );
   }
+
+  const isSaved = Boolean(user?.savedLocationIds?.includes(location.id));
+  const isOwner = Boolean(
+    user && (location.createdById === user.id || location.createdBy === user._id)
+  );
+  const canDeleteLocation = Boolean(isOwner || user?.role === 'Admin');
 
   const suitability = [
     { label: 'Winter (Nov to Feb)', value: location.seasonalSuitability?.winter ?? 0.8 },
@@ -280,18 +356,39 @@ export default function LocationDetail() {
               </div>
 
               <div className="vp-dossier-actions">
-                <button type="button" className="vp-btn-primary" onClick={handleUpvote}>
+                <button
+                  type="button"
+                  className="vp-btn-primary"
+                  onClick={handleUpvote}
+                  aria-pressed={location.hasUpvoted}
+                >
                   <Sparkles size={16} aria-hidden="true" />
-                  <span>Upvote ({location.upvotes})</span>
+                  <span>{location.hasUpvoted ? 'Upvoted' : 'Upvote'} ({location.upvotes})</span>
+                </button>
+                <button
+                  type="button"
+                  className="vp-btn-outline-light"
+                  onClick={handleToggleSave}
+                  aria-pressed={isSaved}
+                >
+                  <Bookmark size={16} fill={isSaved ? 'currentColor' : 'none'} aria-hidden="true" />
+                  <span>{isSaved ? 'Saved' : 'Save Spot'}</span>
                 </button>
                 <Link to={`/explore?focus=${location.id}`} className="vp-btn-outline-light">
                   <span>View on Atlas Map</span>
                   <ArrowUpRight size={16} className="vp-btn-arrow" aria-hidden="true" />
                 </Link>
-                {location.verificationStatus === 'pending' && user?.role === 'Pathfinder' && (
-                  <button type="button" className="vp-btn-outline-light" onClick={handleVerify}>
-                    <Award size={16} aria-hidden="true" />
-                    <span>Verify Spot</span>
+                {location.verificationStatus === 'pending' &&
+                  ['Pathfinder', 'Admin'].includes(user?.role) && (
+                    <button type="button" className="vp-btn-outline-light" onClick={handleVerify}>
+                      <Award size={16} aria-hidden="true" />
+                      <span>Verify Spot</span>
+                    </button>
+                  )}
+                {canDeleteLocation && (
+                  <button type="button" className="vp-btn-outline-light" onClick={handleDeleteLocation}>
+                    <Trash2 size={15} aria-hidden="true" />
+                    <span>Delete</span>
                   </button>
                 )}
               </div>
@@ -432,6 +529,12 @@ export default function LocationDetail() {
                 <div className="vp-review-list">
                   {reviews.map((rev) => {
                     const author = rev.user || {};
+                    const canDeleteRev = Boolean(
+                      user &&
+                        (author._id === user.id ||
+                          author.id === user.id ||
+                          user.role === 'Admin')
+                    );
                     return (
                       <article className="vp-review-card" key={rev._id || rev.id}>
                         <div className="vp-review-head">
@@ -447,7 +550,25 @@ export default function LocationDetail() {
                               <small>@{author.username || 'explorer'} · {author.role || 'Explorer'}</small>
                             </div>
                           </div>
-                          <StarRating rating={rev.rating} px={13} />
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <StarRating rating={rev.rating} px={13} />
+                            {canDeleteRev && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteReview(rev._id || rev.id)}
+                                aria-label="Delete field note"
+                                style={{
+                                  border: 0,
+                                  background: 'transparent',
+                                  color: 'var(--vp-muted)',
+                                  cursor: 'pointer',
+                                  padding: 4,
+                                }}
+                              >
+                                <Trash2 size={14} aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                         <p className="vp-review-comment">{rev.comment}</p>
                       </article>

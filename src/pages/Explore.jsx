@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
   fetchLocations,
@@ -12,6 +12,7 @@ import { calculateDistance, getActiveWeatherWarning } from '../utils/scoring';
 import {
   ArrowUpRight,
   Award,
+  Bookmark,
   CheckCircle,
   Compass,
   List,
@@ -26,11 +27,14 @@ import StarRating from '../components/StarRating';
 import './Explore.css';
 
 export default function Explore() {
-  const { user } = useAuth();
+  const { user, toggleSaved } = useAuth();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const focusId = searchParams.get('focus');
 
   const [locations, setLocations] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
   const [selectedLoc, setSelectedLoc] = useState(null);
   const [climate, setClimate] = useState(getWeather());
   const [mobileView, setMobileView] = useState('map');
@@ -47,9 +51,16 @@ export default function Explore() {
   const [prefs, setPrefs] = useState(() => getPreferences());
 
   const loadLocations = useCallback(() => {
-    fetchLocations().then((data) => {
-      setLocations(data);
-    });
+    setErrorMsg('');
+    fetchLocations()
+      .then((data) => {
+        setLocations(data);
+        setLoading(false);
+      })
+      .catch((err) => {
+        setErrorMsg(err.message || 'Unable to load atlas locations.');
+        setLoading(false);
+      });
   }, []);
 
   useEffect(() => {
@@ -220,18 +231,42 @@ export default function Explore() {
   }, [focusId, locations]);
 
   const handleUpvote = async (id) => {
-    const updated = await upvoteLocation(id);
-    loadLocations();
-    if (updated && selectedLoc && selectedLoc.id === id) {
-      setSelectedLoc(updated);
+    if (!user) {
+      navigate('/login', { state: { from: `/explore${focusId ? `?focus=${focusId}` : ''}` } });
+      return;
+    }
+    try {
+      const updated = await upvoteLocation(id);
+      loadLocations();
+      if (updated && selectedLoc && selectedLoc.id === id) {
+        setSelectedLoc(updated);
+      }
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not update upvote.');
+    }
+  };
+
+  const handleToggleSave = async (id) => {
+    if (!user) {
+      navigate('/login', { state: { from: `/explore${focusId ? `?focus=${focusId}` : ''}` } });
+      return;
+    }
+    try {
+      await toggleSaved(id);
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not save spot.');
     }
   };
 
   const handleVerify = async (id) => {
-    const updated = await verifyLocation(id);
-    loadLocations();
-    if (updated && selectedLoc && selectedLoc.id === id) {
-      setSelectedLoc(updated);
+    try {
+      const updated = await verifyLocation(id, 'verified');
+      loadLocations();
+      if (updated && selectedLoc && selectedLoc.id === id) {
+        setSelectedLoc(updated);
+      }
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not verify location.');
     }
   };
 
@@ -338,7 +373,20 @@ export default function Explore() {
         </div>
 
         <div className="vp-explore-list" data-lenis-prevent>
-          {filteredLocs.length === 0 ? (
+          {loading ? (
+            <div className="vp-empty-state" style={{ padding: 28 }}>
+              <Compass size={26} />
+              <p>Loading Bangalore field atlas...</p>
+            </div>
+          ) : errorMsg ? (
+            <div className="vp-empty-state" style={{ padding: 28 }}>
+              <ShieldAlert size={26} />
+              <p>{errorMsg}</p>
+              <button type="button" className="vp-btn-secondary" onClick={loadLocations}>
+                Retry
+              </button>
+            </div>
+          ) : filteredLocs.length === 0 ? (
             <div className="vp-empty-state" style={{ padding: 28 }}>
               <Compass size={26} />
               <p>No locations match your active search and filters.</p>
@@ -465,21 +513,36 @@ export default function Explore() {
                   type="button"
                   className="vp-upvote-btn"
                   onClick={() => handleUpvote(selectedLoc.id)}
+                  aria-pressed={selectedLoc.hasUpvoted}
                 >
                   <Sparkles size={13} aria-hidden="true" />
-                  <span>{selectedLoc.upvotes} Upvotes</span>
+                  <span>{selectedLoc.upvotes} {selectedLoc.hasUpvoted ? 'Upvoted' : 'Upvotes'}</span>
                 </button>
-                {selectedLoc.verificationStatus === 'pending' && user?.role === 'Pathfinder' && (
-                  <button
-                    type="button"
-                    className="vp-btn-dark"
-                    style={{ minHeight: 36, padding: '5px 11px', fontSize: 12 }}
-                    onClick={() => handleVerify(selectedLoc.id)}
-                  >
-                    <Award size={14} aria-hidden="true" />
-                    <span>Verify</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="vp-upvote-btn"
+                  onClick={() => handleToggleSave(selectedLoc.id)}
+                  aria-pressed={user?.savedLocationIds?.includes(selectedLoc.id)}
+                >
+                  <Bookmark
+                    size={13}
+                    fill={user?.savedLocationIds?.includes(selectedLoc.id) ? 'currentColor' : 'none'}
+                    aria-hidden="true"
+                  />
+                  <span>{user?.savedLocationIds?.includes(selectedLoc.id) ? 'Saved' : 'Save'}</span>
+                </button>
+                {selectedLoc.verificationStatus === 'pending' &&
+                  ['Pathfinder', 'Admin'].includes(user?.role) && (
+                    <button
+                      type="button"
+                      className="vp-btn-dark"
+                      style={{ minHeight: 36, padding: '5px 11px', fontSize: 12 }}
+                      onClick={() => handleVerify(selectedLoc.id)}
+                    >
+                      <Award size={14} aria-hidden="true" />
+                      <span>Verify</span>
+                    </button>
+                  )}
               </div>
 
               <Link

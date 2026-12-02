@@ -1,23 +1,29 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowUpRight,
   Award,
   Compass,
   Flame,
   Search,
+  ShieldAlert,
   Sparkles,
   Star,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { fetchCategories, fetchLocations, upvoteLocation } from '../utils/storage';
 import { useReveal } from '../engine';
 import StarRating from '../components/StarRating';
 import './Trending.css';
 
 export default function Trending() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
   const pageRef = useRef(null);
   const [locations, setLocations] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
   const [activeTab, setActiveTab] = useState('all');
   const [difficultyFilter, setDifficultyFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -26,26 +32,38 @@ export default function Trending() {
   useReveal(pageRef, [locations.length]);
 
   const loadData = useCallback(() => {
-    fetchLocations().then((locs) => {
-      setLocations(locs.filter((l) => l.verificationStatus === 'verified'));
-    });
-    fetchCategories().then((cats) => setCategories(cats));
+    setErrorMsg('');
+    Promise.all([fetchLocations({ status: 'verified' }), fetchCategories()])
+      .then(([locs, cats]) => {
+        setLocations(locs);
+        setCategories(cats);
+      })
+      .catch((err) => {
+        setErrorMsg(err.message || 'Unable to load trending locations.');
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
     loadData();
-    window.addEventListener('storage', loadData);
     window.addEventListener('locationsUpdated', loadData);
     return () => {
-      window.removeEventListener('storage', loadData);
       window.removeEventListener('locationsUpdated', loadData);
     };
   }, [loadData]);
 
   const handleUpvote = async (id, e) => {
     e?.preventDefault();
-    await upvoteLocation(id);
-    loadData();
+    if (!user) {
+      navigate('/login', { state: { from: '/trending' } });
+      return;
+    }
+    try {
+      await upvoteLocation(id);
+      loadData();
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not update upvote.');
+    }
   };
 
   const filtered = useMemo(() => {
@@ -288,7 +306,21 @@ export default function Trending() {
             </div>
           )}
 
-          {filtered.length === 0 ? (
+          {loading ? (
+            <div className="vp-empty-state">
+              <Compass size={32} />
+              <p>Loading verified Bangalore sights...</p>
+            </div>
+          ) : errorMsg ? (
+            <div className="vp-empty-state">
+              <ShieldAlert size={32} />
+              <h2>Unable to load registry</h2>
+              <p>{errorMsg}</p>
+              <button type="button" className="vp-btn-secondary" onClick={loadData}>
+                Retry
+              </button>
+            </div>
+          ) : filtered.length === 0 ? (
             <div className="vp-empty-state">
               <Compass size={32} />
               <h2>No verified sights match your filters</h2>

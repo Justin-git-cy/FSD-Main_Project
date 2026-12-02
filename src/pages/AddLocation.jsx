@@ -2,25 +2,27 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Compass,
+  Crosshair,
   MapPin,
   PlusCircle,
   Send,
   ShieldAlert,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { addLocation } from '../utils/storage';
+import { addLocation, fetchCategories } from '../utils/storage';
 import './AddLocation.css';
 
 const DEFAULT_IMG =
   'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=800&q=80';
 
 export default function AddLocation() {
-  const { user } = useAuth();
+  const { user, authLoading } = useAuth();
   const navigate = useNavigate();
   const mapRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markerRef = useRef(null);
 
+  const [categories, setCategories] = useState([]);
   const [formData, setFormData] = useState({
     name: '',
     categoryId: 'cat_trekking',
@@ -38,7 +40,18 @@ export default function AddLocation() {
   });
 
   const [errors, setErrors] = useState({});
+  const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    fetchCategories()
+      .then((cats) => {
+        if (cats.length > 0) {
+          setCategories(cats);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Interactive Click-to-Pin Map
   useEffect(() => {
@@ -119,8 +132,27 @@ export default function AddLocation() {
     return Object.keys(newErrors).length === 0;
   };
 
+  const handleUseCurrentGps = () => {
+    if (!navigator.geolocation) {
+      setSubmitError('Geolocation is not supported by your browser.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const nextLat = pos.coords.latitude.toFixed(4);
+        const nextLng = pos.coords.longitude.toFixed(4);
+        setFormData((prev) => ({ ...prev, lat: nextLat, lng: nextLng }));
+        mapInstanceRef.current?.flyTo([Number(nextLat), Number(nextLng)], 12, { duration: 0.9 });
+      },
+      () => {
+        setSubmitError('Could not retrieve your GPS coordinates. Please allow location access or click the map.');
+      }
+    );
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setSubmitError('');
     if (!validate() || !user) return;
 
     setSubmitting(true);
@@ -128,16 +160,16 @@ export default function AddLocation() {
     if (formData.rainyWarning.trim()) weatherWarnings.rainy = formData.rainyWarning.trim();
     if (formData.sunnyWarning.trim()) weatherWarnings.sunny = formData.sunnyWarning.trim();
 
+    const selectedCat = categories.find((c) => c.id === formData.categoryId);
     const newLoc = {
       name: formData.name.trim(),
+      category: selectedCat?.mongoId || formData.categoryId,
       categoryId: formData.categoryId,
       difficulty: formData.difficulty,
       description: formData.description.trim(),
       lat: parseFloat(formData.lat),
       lng: parseFloat(formData.lng),
       images: formData.imageUrl.trim() ? [formData.imageUrl.trim()] : [],
-      verificationStatus: user.role === 'Pathfinder' ? 'verified' : 'pending',
-      createdBy: user._id || user.id,
       bestSeason: formData.bestSeason,
       seasonalSuitability: {
         summer: parseFloat(formData.summerSuitability),
@@ -145,14 +177,30 @@ export default function AddLocation() {
         winter: parseFloat(formData.winterSuitability),
       },
       weatherWarnings,
-      rating: 4.0,
-      upvotes: 0,
     };
 
-    const added = await addLocation(newLoc);
-    setSubmitting(false);
-    navigate(`/location/${added.id || added._id}`);
+    try {
+      const added = await addLocation(newLoc);
+      navigate(`/location/${added.id || added._id}`);
+    } catch (err) {
+      setSubmitError(err.message || 'Could not publish location. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
+
+  if (authLoading) {
+    return (
+      <div className="vp-page">
+        <section className="vp-page-hero">
+          <div className="vp-container">
+            <span className="vp-eyebrow"><span className="vp-eyebrow-dot" /> Field Submission</span>
+            <h1>Checking session...</h1>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   if (!user) {
     return (
@@ -172,7 +220,9 @@ export default function AddLocation() {
               <ShieldAlert size={34} />
               <h2>Explorer Session Required</h2>
               <p>Connect your explorer account so your discovery is attributed accurately and reviewed by the community.</p>
-              <Link to="/login" className="vp-btn-dark">Sign in to ViewPoint</Link>
+              <Link to="/login" state={{ from: '/add-location' }} className="vp-btn-dark">
+                Sign in to ViewPoint
+              </Link>
             </div>
           </div>
         </section>
@@ -248,9 +298,19 @@ export default function AddLocation() {
                     value={formData.categoryId}
                     onChange={handleChange}
                   >
-                    <option value="cat_trekking">Trekking &amp; Hills</option>
-                    <option value="cat_abandoned">Abandoned &amp; Ruins</option>
-                    <option value="cat_historic">Historic Sights</option>
+                    {categories.length > 0 ? (
+                      categories.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.name}
+                        </option>
+                      ))
+                    ) : (
+                      <>
+                        <option value="cat_trekking">Trekking &amp; Hills</option>
+                        <option value="cat_abandoned">Abandoned &amp; Ruins</option>
+                        <option value="cat_historic">Historic Sights</option>
+                      </>
+                    )}
                   </select>
                 </div>
               </div>
@@ -426,20 +486,37 @@ export default function AddLocation() {
               </div>
             </div>
 
+            {submitError && (
+              <div className="vp-alert vp-alert--danger" role="alert">
+                <ShieldAlert size={16} aria-hidden="true" />
+                <span>{submitError}</span>
+              </div>
+            )}
+
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, paddingTop: 8 }}>
               <Link to="/explore" className="vp-btn-secondary">Cancel</Link>
               <button type="submit" className="vp-btn-dark" disabled={submitting}>
                 <Send size={15} aria-hidden="true" />
-                <span>{submitting ? 'Saving to MongoDB...' : 'Publish Coordinate'}</span>
+                <span>{submitting ? 'Publishing...' : 'Publish Coordinate'}</span>
               </button>
             </div>
           </form>
 
           <aside className="vp-add-aside">
             <div className="vp-panel">
-              <span className="vp-eyebrow vp-eyebrow--light">
-                <MapPin size={13} aria-hidden="true" /> Click Map to Pin
-              </span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span className="vp-eyebrow vp-eyebrow--light">
+                  <MapPin size={13} aria-hidden="true" /> Click Map to Pin
+                </span>
+                <button
+                  type="button"
+                  onClick={handleUseCurrentGps}
+                  className="vp-btn-secondary"
+                  style={{ minHeight: 32, padding: '4px 10px', fontSize: 11.5 }}
+                >
+                  <Crosshair size={12} aria-hidden="true" /> Use My GPS
+                </button>
+              </div>
               <p style={{ margin: '8px 0 12px', fontSize: 13, color: 'var(--vp-muted)' }}>
                 Click anywhere around Bangalore to auto-fill latitude and longitude.
               </p>

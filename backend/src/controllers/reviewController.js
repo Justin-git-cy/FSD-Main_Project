@@ -4,20 +4,41 @@ const asyncHandler = require('../utils/asyncHandler');
 const ApiError = require('../utils/ApiError');
 const ApiResponse = require('../utils/ApiResponse');
 
+const syncLocationRating = async (locationId) => {
+  const allReviews = await Review.find({ location: locationId });
+  if (allReviews.length === 0) {
+    await Location.findByIdAndUpdate(locationId, { rating: 4.0, reviewCount: 0 });
+    return;
+  }
+  const avgRating =
+    allReviews.reduce((sum, r) => sum + r.rating, 0) / allReviews.length;
+  await Location.findByIdAndUpdate(locationId, {
+    rating: Math.round(avgRating * 10) / 10,
+    reviewCount: allReviews.length,
+  });
+};
+
 // @desc    Get reviews for a location or by a user
 // @route   GET /api/reviews?locationId=<id>&userId=<id>
 exports.getReviews = asyncHandler(async (req, res) => {
   const { locationId, userId } = req.query;
   const filter = {};
-  if (locationId && mongoose.Types.ObjectId.isValid(locationId)) {
-    filter.location = locationId;
+
+  if (locationId) {
+    if (mongoose.Types.ObjectId.isValid(locationId)) {
+      filter.location = locationId;
+    } else {
+      return res.status(200).json(new ApiResponse(200, [], 'Reviews fetched successfully'));
+    }
   }
+
   if (userId) {
     if (mongoose.Types.ObjectId.isValid(userId)) {
       filter.user = userId;
     } else {
       const userDoc = await User.findOne({ username: String(userId).toLowerCase() });
       if (userDoc) filter.user = userDoc._id;
+      else return res.status(200).json(new ApiResponse(200, [], 'Reviews fetched successfully'));
     }
   }
 
@@ -29,55 +50,62 @@ exports.getReviews = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, reviews, 'Reviews fetched successfully'));
 });
 
-// @desc    Add or update a review for a location
+// @desc    Add or update authenticated user's review for a location
 // @route   POST /api/reviews
 exports.createReview = asyncHandler(async (req, res) => {
-  const { location, user, rating, comment } = req.body;
+  const { location, rating, comment } = req.body;
 
   if (!location || !rating || !comment || !comment.trim()) {
     throw new ApiError(400, 'Location, rating, and comment are required');
   }
 
-  // Verify location exists (ObjectId or fallback name)
-  let loc = null;
-  if (mongoose.Types.ObjectId.isValid(location)) {
-    loc = await Location.findById(location);
-  } else {
-    const cleanQuery = String(location).replace(/^loc_/, '').replace(/[-_]+/g, ' ').trim();
-    loc = await Location.findOne({ name: { $regex: cleanQuery, $options: 'i' } });
+  const ratingNum = Number(rating);
+  if (!Number.isFinite(ratingNum) || ratingNum < 1 || ratingNum > 5) {
+    throw new ApiError(400, 'Rating must be between 1 and 5');
   }
+
+  if (!mongoose.Types.ObjectId.isValid(location)) {
+    throw new ApiError(400, 'Invalid location ID');
+  }
+
+  const loc = await Location.findById(location);
   if (!loc) throw new ApiError(404, 'Location not found');
 
-  // Resolve user ObjectId
-  let resolvedUserId = null;
-  if (user && mongoose.Types.ObjectId.isValid(user)) {
-    resolvedUserId = user;
-  } else if (user) {
-    const foundUser = await User.findOne({ username: String(user).toLowerCase() });
-    if (foundUser) resolvedUserId = foundUser._id;
-  }
-  if (!resolvedUserId) {
-    throw new ApiError(400, 'Valid explorer user account is required to submit a field note');
-  }
-
   const review = await Review.findOneAndUpdate(
-    { location: loc._id, user: resolvedUserId },
-    { rating: Number(rating), comment: comment.trim() },
+    { location: loc._id, user: req.user._id },
+    { rating: ratingNum, comment: comment.trim() },
     { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
   );
 
-  // Recalculate average rating for the location
-  const allReviews = await Review.find({ location: loc._id });
-  const avgRating =
-    allReviews.reduce((sum, r) => sum + r.rating, 0) / allReviews.length;
-  await Location.findByIdAndUpdate(loc._id, {
-    rating: Math.round(avgRating * 10) / 10,
-  });
+  await syncLocationRating(loc._id);
 
   const populated = await Review.findById(review._id)
     .populate('user', 'username fullName avatar role')
     .populate('location', 'name difficulty bestSeason');
 
-  res.status(201).json(new ApiResponse(201, populated, 'Review saved successfully'));
+  res.status(201).json(new ApiResponse(201, populated, 'Field review saved successfully'));
 });
 
+// @desc    Delete a review (author or Admin)
+// @route   DELETE /api/reviews/:id
+exports.deleteReview = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new ApiError(400, 'Invalid review ID');
+  }
+
+  const review = await Review.findById(id);
+  if (!review) throw new ApiError(404, 'Review not found');
+
+  const isOwner = review.user.toString() === req.user._id.toString();
+  const isAdmin = req.user.role === 'Admin';
+  if (!isOwner && !isAdmin) {
+    throw new ApiError(403, 'You can only delete your own reviews');
+  }
+
+  const locationId = review.location;
+  await Review.findByIdAndDelete(id);
+  await syncLocationRating(locationId);
+
+  res.status(200).json(new ApiResponse(200, { id }, 'Review deleted successfully'));
+});

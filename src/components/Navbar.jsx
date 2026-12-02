@@ -55,8 +55,8 @@ export default function Navbar() {
     };
   }, [mobileMenuOpen]);
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/login');
     setMobileMenuOpen(false);
   };

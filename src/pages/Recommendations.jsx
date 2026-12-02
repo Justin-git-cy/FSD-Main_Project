@@ -1,14 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   AlertTriangle,
   ArrowUpRight,
   Compass,
   Settings,
+  ShieldAlert,
   Sliders,
   Sparkles,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import {
   fetchRecommendations,
   getPreferences,
@@ -20,11 +22,14 @@ import StarRating from '../components/StarRating';
 import './Recommendations.css';
 
 export default function Recommendations() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
   const pageRef = useRef(null);
   const [rankedList, setRankedList] = useState([]);
   const [prefs, setPrefs] = useState(getPreferences());
   const [climate, setClimate] = useState(getWeather());
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
 
   useReveal(pageRef, [rankedList.length]);
 
@@ -33,21 +38,25 @@ export default function Recommendations() {
     const activeWeather = getWeather();
     setPrefs(activePrefs);
     setClimate(activeWeather);
+    setErrorMsg('');
 
-    const ranked = await fetchRecommendations(activePrefs, activeWeather);
-    setRankedList(ranked);
-    setLoading(false);
+    try {
+      const ranked = await fetchRecommendations(activePrefs, activeWeather);
+      setRankedList(ranked);
+    } catch (err) {
+      setErrorMsg(err.message || 'Unable to generate recommendations from the server.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
     loadRankings();
-    window.addEventListener('storage', loadRankings);
     window.addEventListener('locationsUpdated', loadRankings);
     window.addEventListener('weatherChanged', loadRankings);
     window.addEventListener('preferencesChanged', loadRankings);
 
     return () => {
-      window.removeEventListener('storage', loadRankings);
       window.removeEventListener('locationsUpdated', loadRankings);
       window.removeEventListener('weatherChanged', loadRankings);
       window.removeEventListener('preferencesChanged', loadRankings);
@@ -55,8 +64,16 @@ export default function Recommendations() {
   }, [loadRankings]);
 
   const handleUpvote = async (id) => {
-    await upvoteLocation(id);
-    loadRankings();
+    if (!user) {
+      navigate('/login', { state: { from: '/recommendations' } });
+      return;
+    }
+    try {
+      await upvoteLocation(id);
+      loadRankings();
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not update upvote.');
+    }
   };
 
   const radius = 36;
@@ -132,6 +149,15 @@ export default function Recommendations() {
             <div className="vp-empty-state">
               <Compass size={28} />
               <p>Calculating seasonal safety and proximity scores...</p>
+            </div>
+          ) : errorMsg ? (
+            <div className="vp-empty-state">
+              <ShieldAlert size={32} />
+              <h2>Recommendation Engine Offline</h2>
+              <p>{errorMsg}</p>
+              <button type="button" className="vp-btn-secondary" onClick={loadRankings}>
+                Retry
+              </button>
             </div>
           ) : rankedList.length === 0 ? (
             <div className="vp-empty-state">

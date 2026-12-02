@@ -3,18 +3,24 @@ import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
   Award,
+  Bookmark,
   Calendar,
   CheckCircle,
   Edit3,
   Mail,
   MapPin,
   ShieldAlert,
+  Trash2,
   User,
+  XCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
+  deleteLocation,
+  deleteReview,
   fetchLocations,
   fetchReviewsByUser,
+  fetchSavedLocations,
   verifyLocation,
 } from '../utils/storage';
 import { useReveal } from '../engine';
@@ -22,16 +28,17 @@ import StarRating from '../components/StarRating';
 import './Profile.css';
 
 export default function Profile() {
-  const { user, updateUserProfile } = useAuth();
+  const { user, authLoading, updateUserProfile, toggleSaved } = useAuth();
   const pageRef = useRef(null);
 
   const [isEditing, setIsEditing] = useState(false);
   const [allLocations, setAllLocations] = useState([]);
+  const [savedLocations, setSavedLocations] = useState([]);
   const [userReviews, setUserReviews] = useState([]);
+  const [ledgerLoading, setLedgerLoading] = useState(false);
 
   // Edit fields
   const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
   const [avatar, setAvatar] = useState('');
   const [bioText, setBioText] = useState('');
   const [validationError, setValidationError] = useState('');
@@ -39,25 +46,33 @@ export default function Profile() {
 
   const loadLedger = useCallback(async () => {
     if (!user) return;
-    const [locs, revs] = await Promise.all([
-      fetchLocations(),
-      fetchReviewsByUser(user._id || user.id || user.username),
-    ]);
-    setAllLocations(locs);
-    setUserReviews(revs);
+    setLedgerLoading(true);
+    try {
+      const [locs, revs, saved] = await Promise.all([
+        fetchLocations(),
+        fetchReviewsByUser(user._id || user.id),
+        fetchSavedLocations(),
+      ]);
+      setAllLocations(locs);
+      setUserReviews(revs);
+      setSavedLocations(saved);
+    } catch {
+      // keep existing state on transient error
+    } finally {
+      setLedgerLoading(false);
+    }
   }, [user]);
 
   useEffect(() => {
     if (user) {
       setFullName(user.fullName || user.username);
-      setEmail(user.email || '');
       setAvatar(user.avatar || '');
       setBioText(user.bio || '');
       loadLedger();
     }
   }, [user, loadLedger]);
 
-  useReveal(pageRef, [allLocations.length, userReviews.length]);
+  useReveal(pageRef, [allLocations.length, userReviews.length, savedLocations.length]);
 
   const userCreatedLocs = useMemo(() => {
     if (!user) return [];
@@ -66,8 +81,7 @@ export default function Profile() {
         loc.createdBy === user.id ||
         loc.createdBy === user._id ||
         loc.createdById === user.id ||
-        loc.createdById === user._id ||
-        loc.createdByUsername === user.username
+        loc.createdById === user._id
     );
   }, [allLocations, user]);
 
@@ -87,21 +101,21 @@ export default function Profile() {
       setValidationError('Full name cannot be empty.');
       return;
     }
-    if (!email.trim() || !email.includes('@')) {
-      setValidationError('Please enter a valid email address.');
-      return;
-    }
 
     setValidationError('');
     setSaving(true);
-    await updateUserProfile({
-      fullName: fullName.trim(),
-      email: email.trim(),
-      avatar: avatar.trim(),
-      bio: bioText.trim(),
-    });
-    setSaving(false);
-    setIsEditing(false);
+    try {
+      await updateUserProfile({
+        fullName: fullName.trim(),
+        avatar: avatar.trim(),
+        bio: bioText.trim(),
+      });
+      setIsEditing(false);
+    } catch (err) {
+      setValidationError(err.message || 'Could not save profile changes.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleCycleAvatarSeed = () => {
@@ -109,10 +123,56 @@ export default function Profile() {
     setAvatar(`https://api.dicebear.com/7.x/adventurer/svg?seed=${randomSeed}`);
   };
 
-  const handleVerifyPending = async (locId) => {
-    await verifyLocation(locId);
-    loadLedger();
+  const handleVerifyPending = async (locId, status = 'verified') => {
+    try {
+      await verifyLocation(locId, status);
+      loadLedger();
+    } catch {
+      // ignore
+    }
   };
+
+  const handleDeleteSpot = async (locId, name) => {
+    if (!window.confirm(`Delete "${name}" permanently?`)) return;
+    try {
+      await deleteLocation(locId);
+      loadLedger();
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDeleteReview = async (revId) => {
+    if (!window.confirm('Delete this field note?')) return;
+    try {
+      await deleteReview(revId);
+      loadLedger();
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleUnsaveSpot = async (locId) => {
+    try {
+      await toggleSaved(locId);
+      setSavedLocations((prev) => prev.filter((item) => item.id !== locId));
+    } catch {
+      // ignore
+    }
+  };
+
+  if (authLoading) {
+    return (
+      <div className="vp-page">
+        <section className="vp-page-hero">
+          <div className="vp-container">
+            <span className="vp-eyebrow"><span className="vp-eyebrow-dot" /> Explorer Ledger</span>
+            <h1>Loading profile...</h1>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   if (!user) {
     return (
@@ -121,7 +181,7 @@ export default function Profile() {
           <div className="vp-container">
             <span className="vp-eyebrow"><span className="vp-eyebrow-dot" /> Explorer Ledger</span>
             <h1>Sign in Required</h1>
-            <p className="vp-page-hero-lead">Connect an explorer account to view your mapped trails, reviews, and credentials.</p>
+            <p className="vp-page-hero-lead">Connect an explorer account to view your mapped trails, saved spots, reviews, and credentials.</p>
           </div>
         </section>
         <section className="vp-section">
@@ -129,14 +189,18 @@ export default function Profile() {
             <div className="vp-empty-state">
               <ShieldAlert size={34} />
               <h2>No Active Session</h2>
-              <p>Sign in with your username or choose a demo explorer profile to continue.</p>
-              <Link to="/login" className="vp-btn-dark">Sign in to ViewPoint</Link>
+              <p>Sign in with Google or your explorer credentials to access your field ledger.</p>
+              <Link to="/login" state={{ from: '/profile' }} className="vp-btn-dark">
+                Sign in to ViewPoint
+              </Link>
             </div>
           </div>
         </section>
       </div>
     );
   }
+
+  const canModerate = ['Pathfinder', 'Admin'].includes(user.role);
 
   return (
     <div className="vp-page" ref={pageRef}>
@@ -180,12 +244,15 @@ export default function Profile() {
             <div>
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
                 <span className="vp-eyebrow"><span className="vp-eyebrow-dot" /> {user.role} Node</span>
+                {user.authProvider && user.authProvider !== 'local' && (
+                  <span className="vp-badge vp-badge--dark">Google Verified</span>
+                )}
               </div>
               <h1 style={{ marginTop: 10 }}>{fullName || user.username}</h1>
 
               <div className="vp-profile-meta-row">
                 <span><User size={14} aria-hidden="true" /> @{user.username}</span>
-                <span><Mail size={14} aria-hidden="true" /> {email}</span>
+                <span><Mail size={14} aria-hidden="true" /> {user.email}</span>
                 <span><Calendar size={14} aria-hidden="true" /> Joined {user.joinedDate || '2026'}</span>
               </div>
 
@@ -209,7 +276,7 @@ export default function Profile() {
 
           {isEditing && (
             <form className="vp-profile-edit-panel" onSubmit={handleSave}>
-              <span className="vp-eyebrow vp-eyebrow--light">Update MongoDB Profile</span>
+              <span className="vp-eyebrow vp-eyebrow--light">Update Explorer Profile</span>
               {validationError && (
                 <div className="vp-alert vp-alert--danger">{validationError}</div>
               )}
@@ -225,13 +292,13 @@ export default function Profile() {
                   />
                 </div>
                 <div className="vp-field">
-                  <label htmlFor="prof-email" className="vp-label">Email Address</label>
+                  <label htmlFor="prof-email" className="vp-label">Email Address (Account Identity)</label>
                   <input
                     id="prof-email"
                     type="email"
                     className="vp-input"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    value={user.email}
+                    disabled
                   />
                 </div>
               </div>
@@ -239,7 +306,7 @@ export default function Profile() {
                 <label htmlFor="prof-avatar" className="vp-label">Avatar URL</label>
                 <input
                   id="prof-avatar"
-                  type="text"
+                  type="url"
                   className="vp-input"
                   value={avatar}
                   onChange={(e) => setAvatar(e.target.value)}
@@ -278,16 +345,16 @@ export default function Profile() {
               <strong>{userCreatedLocs.length}</strong>
             </div>
             <div className="vp-telemetry-item">
+              <span>Saved Spots</span>
+              <strong>{savedLocations.length}</strong>
+            </div>
+            <div className="vp-telemetry-item">
               <span>Upvotes Received</span>
               <strong>{totalUpvotesReceived}</strong>
             </div>
             <div className="vp-telemetry-item">
               <span>Field Reviews</span>
               <strong>{userReviews.length}</strong>
-            </div>
-            <div className="vp-telemetry-item">
-              <span>Node Role</span>
-              <strong>{user.role}</strong>
             </div>
           </div>
         </div>
@@ -298,8 +365,58 @@ export default function Profile() {
           <div>
             <div className="vp-section-head">
               <div>
-                <span className="vp-eyebrow vp-eyebrow--light">01 / Contributions</span>
-                <h2 className="vp-section-title">My Shared Discoveries</h2>
+                <span className="vp-eyebrow vp-eyebrow--light">01 / Saved Ledger</span>
+                <h2 className="vp-section-title">Bookmarked Trails ({savedLocations.length})</h2>
+              </div>
+              <Link to="/explore" className="vp-btn-secondary">Explore Atlas</Link>
+            </div>
+
+            {ledgerLoading && savedLocations.length === 0 ? (
+              <div className="vp-empty-state"><p>Loading saved locations...</p></div>
+            ) : savedLocations.length === 0 ? (
+              <div className="vp-empty-state">
+                <Bookmark size={28} />
+                <p>No bookmarked spots yet. Save any trail from the atlas or dossier page to plan your next trip.</p>
+                <Link to="/explore" className="vp-inline-link">Browse Field Atlas</Link>
+              </div>
+            ) : (
+              <div className="vp-profile-grid-2">
+                {savedLocations.map((loc) => (
+                  <div key={loc.id} className="vp-discovery-row-card" style={{ justifyContent: 'space-between' }}>
+                    <Link
+                      to={`/location/${loc.id}`}
+                      style={{ display: 'flex', gap: 14, alignItems: 'center', flex: 1, textDecoration: 'none', color: 'inherit' }}
+                    >
+                      <img src={loc.images[0]} alt={loc.name} loading="lazy" />
+                      <div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
+                          <span className="vp-badge vp-badge--category">{loc.categoryName}</span>
+                          <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--vp-muted)' }}>
+                            ★ {loc.rating.toFixed(1)} · {loc.bestSeason}
+                          </span>
+                        </div>
+                        <h3>{loc.name}</h3>
+                      </div>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => handleUnsaveSpot(loc.id)}
+                      aria-label={`Remove ${loc.name} from saved spots`}
+                      style={{ border: 0, background: 'transparent', color: 'var(--vp-muted)', cursor: 'pointer', padding: 6 }}
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <div className="vp-section-head">
+              <div>
+                <span className="vp-eyebrow vp-eyebrow--light">02 / Contributions</span>
+                <h2 className="vp-section-title">My Shared Discoveries ({userCreatedLocs.length})</h2>
               </div>
               <Link to="/add-location" className="vp-btn-dark">Pin a New Spot</Link>
             </div>
@@ -313,27 +430,40 @@ export default function Profile() {
             ) : (
               <div className="vp-profile-grid-2">
                 {userCreatedLocs.map((loc) => (
-                  <Link key={loc.id} to={`/location/${loc.id}`} className="vp-discovery-row-card">
-                    <img src={loc.images[0]} alt={loc.name} loading="lazy" />
-                    <div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
-                        <span
-                          className={`vp-badge ${
-                            loc.verificationStatus === 'verified' ? 'vp-badge--verified' : 'vp-badge--pending'
-                          }`}
-                        >
-                          {loc.verificationStatus}
-                        </span>
-                        <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--vp-muted)' }}>
-                          {loc.upvotes} upvotes
+                  <div key={loc.id} className="vp-discovery-row-card" style={{ justifyContent: 'space-between' }}>
+                    <Link
+                      to={`/location/${loc.id}`}
+                      style={{ display: 'flex', gap: 14, alignItems: 'center', flex: 1, textDecoration: 'none', color: 'inherit' }}
+                    >
+                      <img src={loc.images[0]} alt={loc.name} loading="lazy" />
+                      <div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
+                          <span
+                            className={`vp-badge ${
+                              loc.verificationStatus === 'verified' ? 'vp-badge--verified' : 'vp-badge--pending'
+                            }`}
+                          >
+                            {loc.verificationStatus}
+                          </span>
+                          <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--vp-muted)' }}>
+                            {loc.upvotes} upvotes
+                          </span>
+                        </div>
+                        <h3>{loc.name}</h3>
+                        <span style={{ fontSize: 12, color: 'var(--vp-muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <MapPin size={12} aria-hidden="true" /> {loc.lat.toFixed(3)}, {loc.lng.toFixed(3)}
                         </span>
                       </div>
-                      <h3>{loc.name}</h3>
-                      <span style={{ fontSize: 12, color: 'var(--vp-muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        <MapPin size={12} aria-hidden="true" /> {loc.lat.toFixed(3)}, {loc.lng.toFixed(3)}
-                      </span>
-                    </div>
-                  </Link>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSpot(loc.id, loc.name)}
+                      aria-label={`Delete ${loc.name}`}
+                      style={{ border: 0, background: 'transparent', color: 'var(--vp-muted)', cursor: 'pointer', padding: 6 }}
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </button>
+                  </div>
                 ))}
               </div>
             )}
@@ -342,7 +472,7 @@ export default function Profile() {
           <div>
             <div className="vp-section-head">
               <div>
-                <span className="vp-eyebrow vp-eyebrow--light">02 / Trail Logs</span>
+                <span className="vp-eyebrow vp-eyebrow--light">03 / Trail Logs</span>
                 <h2 className="vp-section-title">Written Field Notes ({userReviews.length})</h2>
               </div>
             </div>
@@ -363,7 +493,17 @@ export default function Profile() {
                         <Link to={`/location/${targetId}`} className="vp-inline-link" style={{ fontSize: 15 }}>
                           {targetName} <ArrowUpRight size={14} aria-hidden="true" />
                         </Link>
-                        <StarRating rating={rev.rating} px={13} />
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <StarRating rating={rev.rating} px={13} />
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteReview(rev._id || rev.id)}
+                            aria-label="Delete field note"
+                            style={{ border: 0, background: 'transparent', color: 'var(--vp-muted)', cursor: 'pointer', padding: 4 }}
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
+                          </button>
+                        </div>
                       </div>
                       <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.6, color: 'var(--vp-ink)' }}>
                         {rev.comment}
@@ -375,11 +515,11 @@ export default function Profile() {
             )}
           </div>
 
-          {user.role === 'Pathfinder' && (
+          {canModerate && (
             <div>
               <div className="vp-section-head">
                 <div>
-                  <span className="vp-eyebrow vp-eyebrow--light">03 / Pathfinder Authority</span>
+                  <span className="vp-eyebrow vp-eyebrow--light">04 / Pathfinder Authority</span>
                   <h2 className="vp-section-title">Verification Queue ({pendingSpots.length})</h2>
                 </div>
               </div>
@@ -399,15 +539,24 @@ export default function Profile() {
                           {spot.categoryName} · {spot.lat.toFixed(4)}° N, {spot.lng.toFixed(4)}° E
                         </span>
                       </div>
-                      <div style={{ display: 'flex', gap: 8 }}>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                         <Link to={`/location/${spot.id}`} className="vp-btn-secondary" style={{ minHeight: 38, padding: '6px 12px', fontSize: 12 }}>
                           Inspect Dossier
                         </Link>
                         <button
                           type="button"
+                          className="vp-btn-secondary"
+                          style={{ minHeight: 38, padding: '6px 12px', fontSize: 12 }}
+                          onClick={() => handleVerifyPending(spot.id, 'rejected')}
+                        >
+                          <XCircle size={14} aria-hidden="true" />
+                          <span>Reject</span>
+                        </button>
+                        <button
+                          type="button"
                           className="vp-btn-dark"
                           style={{ minHeight: 38, padding: '6px 12px', fontSize: 12 }}
-                          onClick={() => handleVerifyPending(spot.id)}
+                          onClick={() => handleVerifyPending(spot.id, 'verified')}
                         >
                           <Award size={14} aria-hidden="true" />
                           <span>Verify Spot</span>

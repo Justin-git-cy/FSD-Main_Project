@@ -65,9 +65,9 @@ export default function Preferences() {
         });
       }
     }
-    fetchLocations().then((locs) =>
-      setLocations(locs.filter((l) => l.verificationStatus === 'verified'))
-    );
+    fetchLocations({ status: 'verified' })
+      .then((locs) => setLocations(locs))
+      .catch(() => {});
 
     const syncWeather = () => setClimate(getWeather());
     const syncPrefs = () => setStoredPrefs(getPreferences());
@@ -102,7 +102,7 @@ export default function Preferences() {
     setCategories((prev) => ({ ...prev, [catId]: !prev[catId] }));
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
     const preferredCategories = Object.keys(categories).filter((k) => categories[k]);
     if (preferredCategories.length === 0) {
@@ -110,13 +110,13 @@ export default function Preferences() {
       return;
     }
 
-    savePreferences({
+    await savePreferences({
       ...getPreferences(),
       preferredCategories,
       preferredDifficulty: difficulty,
     });
     setStatusMsg('ok:Interests saved. Opening calibrated recommendations...');
-    setTimeout(() => navigate('/recommendations'), 900);
+    setTimeout(() => navigate('/recommendations'), 700);
   };
 
   return (
