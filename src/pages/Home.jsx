@@ -134,8 +134,8 @@ function SpotCard({ location, onUpvote, featuredRank }) {
         <p>{location.description}</p>
         <div className="spot-footer">
           <span className="rating">
-            <Star size={14} fill="currentColor" aria-hidden="true" /> {Number(location.rating || 0).toFixed(1)}
-            <small>community rating</small>
+            <Star size={14} fill="currentColor" aria-hidden="true" /> {location.rating == null ? 'New' : Number(location.rating).toFixed(1)}
+            <small>{location.rating == null ? 'unrated' : 'community rating'}</small>
           </span>
           <button
             className="upvote-button"
@@ -164,7 +164,7 @@ function TrailStory({ locations }) {
         ...act,
         targetUrl: match ? `/location/${match.id}` : `/explore?focus=${act.fallbackId}`,
         image: match?.images?.[0] || act.image,
-        rating: match ? Number(match.rating).toFixed(1) : '4.8',
+        rating: match ? (match.rating == null ? 'New' : Number(match.rating).toFixed(1)) : '4.8',
         bestSeason: match?.bestSeason || 'Winter',
       };
     });
@@ -838,7 +838,7 @@ export default function Home() {
                     <strong className="archive-name">{item.name}</strong>
                     <span className="archive-cat">{item.categoryName}</span>
                     <span className="archive-season">{item.bestSeason}</span>
-                    <span className="archive-rating">★ {Number(item.rating || 4).toFixed(1)}</span>
+                    <span className="archive-rating">★ {item.rating == null ? 'New' : Number(item.rating).toFixed(1)}</span>
                     <ArrowUpRight size={15} className="archive-arrow" aria-hidden="true" />
                   </Link>
                 </li>

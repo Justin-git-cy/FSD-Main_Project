@@ -38,7 +38,7 @@ const locationSchema = new mongoose.Schema(
     },
     rating: {
       type: Number,
-      default: 4.0,
+      default: null,
       min: 0,
       max: 5,
     },

@@ -392,7 +392,7 @@ export default function Profile() {
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
                           <span className="vp-badge vp-badge--category">{loc.categoryName}</span>
                           <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--vp-muted)' }}>
-                            ★ {loc.rating.toFixed(1)} · {loc.bestSeason}
+                            ★ {loc.rating == null ? 'New' : Number(loc.rating).toFixed(1)} · {loc.bestSeason}
                           </span>
                         </div>
                         <h3>{loc.name}</h3>

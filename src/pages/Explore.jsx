@@ -151,7 +151,7 @@ export default function Explore() {
 
     result.sort((a, b) => {
       if (sortBy === 'nearest') return a.distanceKm - b.distanceKm;
-      if (sortBy === 'rating') return b.rating - a.rating;
+      if (sortBy === 'rating') return (b.rating ?? -1) - (a.rating ?? -1);
       return b.upvotes - a.upvotes;
     });
 
@@ -322,7 +322,7 @@ export default function Explore() {
 
       marker.bindTooltip(
         `<div style="font-family: 'General Sans', sans-serif; font-weight: 700; font-size: 11px; padding: 2px 4px;">
-          ${loc.name} · ★ ${Number(loc.rating || 4).toFixed(1)}
+          ${loc.name} · ★ ${loc.rating == null ? 'New' : Number(loc.rating).toFixed(1)}
         </div>`,
         {
           permanent: false,

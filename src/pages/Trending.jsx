@@ -84,7 +84,7 @@ export default function Trending() {
     }
 
     return [...list].sort((a, b) => {
-      if (sortBy === 'rating') return b.rating - a.rating;
+      if (sortBy === 'rating') return (b.rating ?? -1) - (a.rating ?? -1);
       if (sortBy === 'name') return a.name.localeCompare(b.name);
       if (sortBy === 'newest') return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
       return b.upvotes - a.upvotes;

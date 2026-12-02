@@ -18,6 +18,8 @@ const decorateLocation = (locDoc, user) => {
     ? user.savedLocations.map((id) => id.toString())
     : [];
 
+  delete obj.upvotedBy;
+
   return {
     ...obj,
     hasUpvoted: userId ? upvotedBy.includes(userId) : false,
@@ -161,7 +163,7 @@ exports.createLocation = asyncHandler(async (req, res) => {
     weatherWarnings: weatherWarnings || {},
     createdBy: req.user._id,
     verificationStatus: canAutoVerify ? 'verified' : 'pending',
-    rating: 4.0,
+    rating: null,
     reviewCount: 0,
     upvotes: 0,
     upvotedBy: [],
@@ -249,7 +251,7 @@ exports.deleteLocation = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, { id }, 'Location deleted successfully'));
 });
 
-// @desc    Toggle upvote on a location (authenticated, deduplicated per user)
+// @desc    Toggle upvote on a location (authenticated, atomic deduplication per user)
 // @route   PATCH /api/locations/:id/upvote
 exports.upvoteLocation = asyncHandler(async (req, res) => {
   const { id } = req.params;
@@ -257,35 +259,41 @@ exports.upvoteLocation = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'Invalid location ID');
   }
 
-  const location = await Location.findById(id);
-  if (!location) throw new ApiError(404, 'Location not found');
-
-  const userId = req.user._id.toString();
-  const alreadyUpvoted = (location.upvotedBy || []).some(
-    (uid) => uid.toString() === userId
-  );
-
-  if (alreadyUpvoted) {
-    location.upvotedBy = location.upvotedBy.filter(
-      (uid) => uid.toString() !== userId
-    );
-    location.upvotes = Math.max(0, (location.upvotes || 0) - 1);
-  } else {
-    location.upvotedBy.push(req.user._id);
-    location.upvotes = (location.upvotes || 0) + 1;
-  }
-
-  await location.save();
-
-  const populated = await Location.findById(location._id)
+  const userObjId = req.user._id;
+  const updated = await Location.findByIdAndUpdate(
+    id,
+    [
+      {
+        $set: {
+          upvotedBy: {
+            $cond: [
+              { $in: [userObjId, { $ifNull: ['$upvotedBy', []] }] },
+              { $setDifference: [{ $ifNull: ['$upvotedBy', []] }, [userObjId]] },
+              { $setUnion: [{ $ifNull: ['$upvotedBy', []] }, [userObjId]] },
+            ],
+          },
+        },
+      },
+      {
+        $set: {
+          upvotes: { $size: '$upvotedBy' },
+        },
+      },
+    ],
+    { new: true }
+  )
     .populate('category', 'name slug icon')
     .populate('createdBy', 'username fullName avatar role');
+
+  if (!updated) throw new ApiError(404, 'Location not found');
+
+  const decorated = decorateLocation(updated, req.user);
 
   res.status(200).json(
     new ApiResponse(
       200,
-      decorateLocation(populated, req.user),
-      alreadyUpvoted ? 'Upvote removed' : 'Upvote recorded'
+      decorated,
+      decorated.hasUpvoted ? 'Upvote recorded' : 'Upvote removed'
     )
   );
 });

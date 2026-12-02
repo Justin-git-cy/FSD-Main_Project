@@ -65,7 +65,7 @@ export const normalizeLocation = (loc) => {
     createdByName,
     lat: Number(loc.lat),
     lng: Number(loc.lng),
-    rating: Number(loc.rating || 4.0),
+    rating: loc.rating === null || loc.rating === undefined ? null : Number(loc.rating),
     reviewCount: Number(loc.reviewCount || 0),
     upvotes: Number(loc.upvotes || 0),
     hasUpvoted: Boolean(loc.hasUpvoted),

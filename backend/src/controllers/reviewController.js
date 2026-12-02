@@ -5,16 +5,25 @@ const ApiError = require('../utils/ApiError');
 const ApiResponse = require('../utils/ApiResponse');
 
 const syncLocationRating = async (locationId) => {
-  const allReviews = await Review.find({ location: locationId });
-  if (allReviews.length === 0) {
-    await Location.findByIdAndUpdate(locationId, { rating: 4.0, reviewCount: 0 });
+  const [stats] = await Review.aggregate([
+    { $match: { location: new mongoose.Types.ObjectId(locationId) } },
+    {
+      $group: {
+        _id: '$location',
+        avgRating: { $avg: '$rating' },
+        count: { $sum: 1 },
+      },
+    },
+  ]);
+
+  if (!stats || stats.count === 0) {
+    await Location.findByIdAndUpdate(locationId, { rating: null, reviewCount: 0 });
     return;
   }
-  const avgRating =
-    allReviews.reduce((sum, r) => sum + r.rating, 0) / allReviews.length;
+
   await Location.findByIdAndUpdate(locationId, {
-    rating: Math.round(avgRating * 10) / 10,
-    reviewCount: allReviews.length,
+    rating: Math.round(stats.avgRating * 10) / 10,
+    reviewCount: stats.count,
   });
 };
 
