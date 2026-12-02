@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { addLocation, fetchCategories } from '../utils/storage';
+import FieldMap from '../components/map/FieldMap';
 import './AddLocation.css';
 
 const DEFAULT_IMG =
@@ -18,9 +19,7 @@ const DEFAULT_IMG =
 export default function AddLocation() {
   const { user, authLoading } = useAuth();
   const navigate = useNavigate();
-  const mapRef = useRef(null);
   const mapInstanceRef = useRef(null);
-  const markerRef = useRef(null);
 
   const [categories, setCategories] = useState([]);
   const [formData, setFormData] = useState({
@@ -53,61 +52,20 @@ export default function AddLocation() {
       .catch(() => {});
   }, []);
 
-  // Interactive Click-to-Pin Map
-  useEffect(() => {
-    if (!user || !mapRef.current || !window.L) return undefined;
+  const handleMapClick = ({ lat, lng }) => {
+    setFormData((prev) => ({
+      ...prev,
+      lat: lat.toFixed(4),
+      lng: lng.toFixed(4),
+    }));
+  };
 
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.remove();
-      mapInstanceRef.current = null;
-    }
-
-    const startLat = parseFloat(formData.lat) || 12.9716;
-    const startLng = parseFloat(formData.lng) || 77.5946;
-    const map = window.L.map(mapRef.current).setView([startLat, startLng], 10);
-    mapInstanceRef.current = map;
-
-    window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 18,
-      attribution: '© OpenStreetMap contributors',
-    }).addTo(map);
-
-    const icon = window.L.divIcon({
-      html: `<div style="width:20px;height:20px;border-radius:50%;background:#c2d67b;border:3px solid #131a16;box-shadow:0 3px 8px rgba(0,0,0,.45);"></div>`,
-      className: 'vp-pin-picker',
-      iconSize: [20, 20],
-      iconAnchor: [10, 10],
-    });
-
-    const marker = window.L.marker([startLat, startLng], { icon }).addTo(map);
-    markerRef.current = marker;
-
-    map.on('click', (e) => {
-      const { lat, lng } = e.latlng;
-      setFormData((prev) => ({
-        ...prev,
-        lat: lat.toFixed(4),
-        lng: lng.toFixed(4),
-      }));
-    });
-
-    return () => {
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
-        mapInstanceRef.current = null;
-      }
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
-
-  // Sync typed coordinates to map marker
-  useEffect(() => {
-    const lat = parseFloat(formData.lat);
-    const lng = parseFloat(formData.lng);
-    if (!isNaN(lat) && !isNaN(lng) && markerRef.current) {
-      markerRef.current.setLatLng([lat, lng]);
-    }
-  }, [formData.lat, formData.lng]);
+  const parsedLat = parseFloat(formData.lat);
+  const parsedLng = parseFloat(formData.lng);
+  const pinPosition =
+    Number.isFinite(parsedLat) && Number.isFinite(parsedLng)
+      ? { lat: parsedLat, lng: parsedLng }
+      : null;
 
   const handleChange = (e) => {
     setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
@@ -520,7 +478,16 @@ export default function AddLocation() {
               <p style={{ margin: '8px 0 12px', fontSize: 13, color: 'var(--vp-muted)' }}>
                 Click anywhere around Bangalore to auto-fill latitude and longitude.
               </p>
-              <div ref={mapRef} className="vp-pin-map" data-lenis-prevent />
+              <FieldMap
+                center={[parsedLat || 12.9716, parsedLng || 77.5946]}
+                zoom={10}
+                className="vp-pin-map"
+                pinPosition={pinPosition}
+                onMapClick={handleMapClick}
+                onMapReady={(map) => {
+                  mapInstanceRef.current = map;
+                }}
+              />
               <div style={{ marginTop: 10, fontSize: 12, fontWeight: 700, color: 'var(--vp-ink)' }}>
                 Pinned: {formData.lat}° N, {formData.lng}° E
               </div>

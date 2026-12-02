@@ -28,13 +28,11 @@ app.use(
           "'self'",
           "'unsafe-inline'",
           'https://accounts.google.com',
-          'https://unpkg.com',
         ],
         styleSrc: [
           "'self'",
           "'unsafe-inline'",
           'https://accounts.google.com',
-          'https://unpkg.com',
         ],
         imgSrc: [
           "'self'",

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Crosshair,
@@ -16,6 +16,7 @@ import {
   savePreferences,
 } from '../utils/storage';
 import { calculateDistance } from '../utils/scoring';
+import FieldMap from '../components/map/FieldMap';
 import './Calibration.css';
 
 const BANGALORE_ANCHORS = [
@@ -34,11 +35,6 @@ export default function Settings() {
   const [lngInput, setLngInput] = useState(String(getPreferences().currentLocation.lng));
   const [successMsg, setSuccessMsg] = useState('');
 
-  const mapRef = useRef(null);
-  const mapInstanceRef = useRef(null);
-  const markerRef = useRef(null);
-  const circleRef = useRef(null);
-
   useEffect(() => {
     const activePrefs = getPreferences();
     setPrefs(activePrefs);
@@ -49,71 +45,18 @@ export default function Settings() {
       .catch(() => {});
   }, []);
 
-  // Initialize Radius Visualization Map
-  useEffect(() => {
-    if (!mapRef.current || !window.L) return undefined;
-
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.remove();
-      mapInstanceRef.current = null;
-    }
-
-    const { lat, lng } = preferences.currentLocation;
-    const map = window.L.map(mapRef.current, { scrollWheelZoom: false }).setView([lat, lng], 9);
-    mapInstanceRef.current = map;
-
-    window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 18,
-      attribution: '© OpenStreetMap contributors',
-    }).addTo(map);
-
-    const pin = window.L.divIcon({
-      html: `<div style="width:18px;height:18px;border-radius:50%;background:#c2d67b;border:3px solid #131a16;"></div>`,
-      className: 'vp-gps-pin',
-      iconSize: [18, 18],
-      iconAnchor: [9, 9],
+  const handleMapClick = async ({ lat, lng }) => {
+    const nextLat = Number(lat.toFixed(4));
+    const nextLng = Number(lng.toFixed(4));
+    setLatInput(String(nextLat));
+    setLngInput(String(nextLng));
+    const updated = await savePreferences({
+      ...getPreferences(),
+      currentLocation: { lat: nextLat, lng: nextLng },
     });
-    markerRef.current = window.L.marker([lat, lng], { icon: pin }).addTo(map);
-    circleRef.current = window.L.circle([lat, lng], {
-      radius: (preferences.searchRadius || 60) * 1000,
-      color: '#29372c',
-      fillColor: '#c2d67b',
-      fillOpacity: 0.22,
-      weight: 2,
-    }).addTo(map);
-
-    map.on('click', async (e) => {
-      const nextLat = Number(e.latlng.lat.toFixed(4));
-      const nextLng = Number(e.latlng.lng.toFixed(4));
-      setLatInput(String(nextLat));
-      setLngInput(String(nextLng));
-      const updated = await savePreferences({
-        ...getPreferences(),
-        currentLocation: { lat: nextLat, lng: nextLng },
-      });
-      setPrefs(updated);
-      setSuccessMsg(`GPS anchor pinned at ${nextLat.toFixed(4)}° N, ${nextLng.toFixed(4)}° E.`);
-    });
-
-    return () => {
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
-        mapInstanceRef.current = null;
-      }
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Update circle and marker dynamically
-  useEffect(() => {
-    const { lat, lng } = preferences.currentLocation;
-    if (markerRef.current && circleRef.current && mapInstanceRef.current) {
-      markerRef.current.setLatLng([lat, lng]);
-      circleRef.current.setLatLng([lat, lng]);
-      circleRef.current.setRadius((preferences.searchRadius || 60) * 1000);
-      mapInstanceRef.current.panTo([lat, lng]);
-    }
-  }, [preferences.currentLocation, preferences.searchRadius]);
+    setPrefs(updated);
+    setSuccessMsg(`GPS anchor pinned at ${nextLat.toFixed(4)}° N, ${nextLng.toFixed(4)}° E.`);
+  };
 
   const spotsWithinRadius = useMemo(() => {
     return locations.filter(
@@ -323,7 +266,15 @@ export default function Settings() {
                   onChange={handleRadiusChange}
                   className="vp-range"
                 />
-                <div ref={mapRef} className="vp-radius-map" data-lenis-prevent />
+                <FieldMap
+                  center={[preferences.currentLocation.lat, preferences.currentLocation.lng]}
+                  zoom={9}
+                  className="vp-radius-map"
+                  pinPosition={preferences.currentLocation}
+                  pinSize={18}
+                  radiusKm={preferences.searchRadius || 60}
+                  onMapClick={handleMapClick}
+                />
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--vp-muted)', fontWeight: 600 }}>
                   <span>{spotsWithinRadius} mapped spots within {preferences.searchRadius} km</span>
                   <Link to="/recommendations" className="vp-inline-link">See matches</Link>

@@ -12,7 +12,6 @@ import {
   Compass,
   Copy,
   MapPin,
-  MessageSquarePlus,
   ShieldAlert,
   Sparkles,
   Trash2,
@@ -33,6 +32,9 @@ import {
 import { calculateDistance, getActiveWeatherWarning } from '../utils/scoring';
 import { useReveal } from '../engine';
 import StarRating from '../components/StarRating';
+import FieldMap from '../components/map/FieldMap';
+import DossierGallery from '../components/dossier/DossierGallery';
+import ReviewLedger from '../components/dossier/ReviewLedger';
 import './LocationDetail.css';
 
 export default function LocationDetail() {
@@ -40,8 +42,6 @@ export default function LocationDetail() {
   const { user, toggleSaved } = useAuth();
   const navigate = useNavigate();
   const pageRef = useRef(null);
-  const mapRef = useRef(null);
-  const mapInstanceRef = useRef(null);
 
   const [location, setLocation] = useState(null);
   const [allLocations, setAllLocations] = useState([]);
@@ -101,42 +101,6 @@ export default function LocationDetail() {
       window.removeEventListener('reviewsUpdated', loadData);
     };
   }, [loadData]);
-
-  // Embedded Leaflet mini-map
-  useEffect(() => {
-    if (!location || !mapRef.current || !window.L) return undefined;
-
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.remove();
-      mapInstanceRef.current = null;
-    }
-
-    const map = window.L.map(mapRef.current, { scrollWheelZoom: false }).setView(
-      [location.lat, location.lng],
-      13
-    );
-    mapInstanceRef.current = map;
-
-    window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 18,
-      attribution: '© OpenStreetMap contributors',
-    }).addTo(map);
-
-    const icon = window.L.divIcon({
-      html: `<div style="width:20px;height:20px;border-radius:50%;background:#c2d67b;border:3px solid #131a16;box-shadow:0 2px 8px rgba(0,0,0,.45);"></div>`,
-      className: 'vp-mini-pin',
-      iconSize: [20, 20],
-      iconAnchor: [10, 10],
-    });
-    window.L.marker([location.lat, location.lng], { icon }).addTo(map);
-
-    return () => {
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
-        mapInstanceRef.current = null;
-      }
-    };
-  }, [location]);
 
   const distanceKm = useMemo(() => {
     if (!location) return null;
@@ -394,30 +358,12 @@ export default function LocationDetail() {
               </div>
             </div>
 
-            <div className="vp-dossier-gallery">
-              <div className="vp-dossier-main-photo">
-                <img
-                  src={location.images[activeImage] || location.images[0]}
-                  alt={`${location.name} view ${activeImage + 1}`}
-                />
-              </div>
-              {location.images.length > 1 && (
-                <div className="vp-dossier-thumbs" role="group" aria-label="Location photos">
-                  {location.images.map((src, idx) => (
-                    <button
-                      key={src + idx}
-                      type="button"
-                      className={`vp-dossier-thumb${activeImage === idx ? ' is-active' : ''}`}
-                      onClick={() => setActiveImage(idx)}
-                      aria-label={`View photo ${idx + 1}`}
-                      aria-pressed={activeImage === idx}
-                    >
-                      <img src={src} alt="" />
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <DossierGallery
+              name={location.name}
+              images={location.images}
+              activeImage={activeImage}
+              onSelectImage={setActiveImage}
+            />
           </div>
         </div>
       </section>
@@ -472,118 +418,30 @@ export default function LocationDetail() {
               </div>
             </div>
 
-            <div className="vp-reviews-block">
-              <span className="vp-eyebrow vp-eyebrow--light">
-                <span className="vp-eyebrow-dot" /> 03 / Explorer Logs ({reviews.length})
-              </span>
-              <h2 className="vp-section-title">Community Reviews</h2>
-
-              {user ? (
-                <form className="vp-panel vp-review-form" onSubmit={handleSubmitReview}>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-                    <span className="vp-label">Log your trail experience as @{user.username}</span>
-                    <StarRating
-                      rating={reviewRating}
-                      px={18}
-                      interactive
-                      showValue={false}
-                      onChange={setReviewRating}
-                    />
-                  </div>
-                  <div className="vp-field">
-                    <label htmlFor="review-comment" className="sr-only">Field observation</label>
-                    <textarea
-                      id="review-comment"
-                      className="vp-textarea"
-                      placeholder="Share trail condition, parking tips, water availability, or timing advice..."
-                      value={reviewComment}
-                      onChange={(e) => setReviewComment(e.target.value)}
-                    />
-                  </div>
-                  {reviewStatus.message && (
-                    <div className={`vp-alert vp-alert--${reviewStatus.type === 'ok' ? 'ok' : 'danger'}`}>
-                      <span>{reviewStatus.message}</span>
-                    </div>
-                  )}
-                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                    <button type="submit" className="vp-btn-dark" disabled={submittingReview}>
-                      <MessageSquarePlus size={16} aria-hidden="true" />
-                      <span>{submittingReview ? 'Saving to MongoDB...' : 'Post Field Note'}</span>
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <div className="vp-panel" style={{ margin: '18px 0 24px', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-                  <span style={{ fontSize: 14, color: 'var(--vp-muted)' }}>
-                    Sign in with your Explorer account to post a review or condition update.
-                  </span>
-                  <Link to="/login" className="vp-btn-dark">Sign in to review</Link>
-                </div>
-              )}
-
-              {reviews.length === 0 ? (
-                <div className="vp-empty-state">
-                  <p>No explorer reviews logged for this coordinate yet. Be the first to add a condition report.</p>
-                </div>
-              ) : (
-                <div className="vp-review-list">
-                  {reviews.map((rev) => {
-                    const author = rev.user || {};
-                    const canDeleteRev = Boolean(
-                      user &&
-                        (author._id === user.id ||
-                          author.id === user.id ||
-                          user.role === 'Admin')
-                    );
-                    return (
-                      <article className="vp-review-card" key={rev._id || rev.id}>
-                        <div className="vp-review-head">
-                          <div className="vp-review-author">
-                            <img
-                              src={author.avatar || `https://api.dicebear.com/7.x/adventurer/svg?seed=${author.username || 'explorer'}`}
-                              alt=""
-                              width="34"
-                              height="34"
-                            />
-                            <div>
-                              <strong>{author.fullName || author.username || 'Explorer'}</strong>
-                              <small>@{author.username || 'explorer'} · {author.role || 'Explorer'}</small>
-                            </div>
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                            <StarRating rating={rev.rating} px={13} />
-                            {canDeleteRev && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteReview(rev._id || rev.id)}
-                                aria-label="Delete field note"
-                                style={{
-                                  border: 0,
-                                  background: 'transparent',
-                                  color: 'var(--vp-muted)',
-                                  cursor: 'pointer',
-                                  padding: 4,
-                                }}
-                              >
-                                <Trash2 size={14} aria-hidden="true" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                        <p className="vp-review-comment">{rev.comment}</p>
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <ReviewLedger
+              user={user}
+              reviews={reviews}
+              reviewRating={reviewRating}
+              onRatingChange={setReviewRating}
+              reviewComment={reviewComment}
+              onCommentChange={setReviewComment}
+              reviewStatus={reviewStatus}
+              submittingReview={submittingReview}
+              onSubmitReview={handleSubmitReview}
+              onDeleteReview={handleDeleteReview}
+            />
           </div>
 
           <aside style={{ display: 'grid', gap: 24 }}>
             <div className="vp-panel">
               <span className="vp-eyebrow vp-eyebrow--light">Sector Pin</span>
               <h3 style={{ fontFamily: 'var(--f-display)', fontSize: 22, margin: '8px 0 12px' }}>Location Map</h3>
-              <div ref={mapRef} className="vp-dossier-minimap" data-lenis-prevent />
+              <FieldMap
+                center={[location.lat, location.lng]}
+                zoom={13}
+                className="vp-dossier-minimap"
+                pinPosition={{ lat: location.lat, lng: location.lng }}
+              />
               <div style={{ marginTop: 12, display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--vp-muted)' }}>
                 <span>Lat {location.lat.toFixed(4)}</span>
                 <span>Lng {location.lng.toFixed(4)}</span>

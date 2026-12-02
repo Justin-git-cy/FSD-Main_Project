@@ -1,16 +1,19 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, Compass, Footprints,
+  ArrowRight, ArrowUpRight, Check, ChevronDown, Compass, Footprints,
   MapPin, ShieldCheck, Sparkles, Star, Sun, CloudRain, CloudFog, Cloud,
   Trees, Wind
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { fetchCategories, fetchLocations, getPreferences, getWeather, setWeather, upvoteLocation } from '../utils/storage';
 import { rankLocations } from '../utils/scoring';
-import { ease, idle, isTouch, onScroll, prefersReducedMotion } from '../engine';
+import { ease, idle, prefersReducedMotion } from '../engine';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import Topography from '../components/home/Topography';
+import TrailStorySection from '../components/home/TrailStorySection';
+import FieldArchiveLedger from '../components/home/FieldArchiveLedger';
 import './Home.css';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -37,66 +40,6 @@ const weatherOptions = [
   { value: 'overcast', label: 'Cloud', icon: Cloud },
   { value: 'misty', label: 'Mist', icon: CloudFog },
 ];
-
-const STORY_PLACES = [
-  {
-    matchName: 'Savandurga',
-    fallbackId: 'savandurga',
-    title: 'The granite opens up.',
-    place: 'Savandurga Monolith Trek',
-    coords: '12° 54′ N / 77° 17′ E · 1226m',
-    note: 'A broad rock face, an exposed climb, and a long view over the Arkavathi basin. Go when the stone is dry, and give the midday heat a wide berth.',
-    marker: '01 / OPEN COUNTRY',
-    image: 'https://images.unsplash.com/photo-1609137144814-7e3e4a9ba140?auto=format&fit=crop&w=800&q=80',
-  },
-  {
-    matchName: 'Turahalli',
-    fallbackId: 'turahalli',
-    title: 'The canopy closes in.',
-    place: 'Turahalli Forest',
-    coords: '12° 53′ N / 77° 32′ E · 890m',
-    note: 'A pocket of scrub forest and granite boulders at the city’s southern edge. Stay on established paths and leave room for the forest to stay quiet.',
-    marker: '02 / UNDER THE CANOPY',
-    image: 'https://images.unsplash.com/photo-1513836279014-a89f7a76ae86?auto=format&fit=crop&w=800&q=80',
-  },
-  {
-    matchName: 'Skandagiri',
-    fallbackId: 'skandagiri',
-    title: 'Old walls meet first light.',
-    place: 'Skandagiri Night Trek',
-    coords: '13° 25′ N / 77° 40′ E · 1450m',
-    note: 'Stone gateways and Tipu-era fort remains above the Chikkaballapur plains. Low cloud can erase familiar landmarks, so keep to the known route.',
-    marker: '03 / FORT ABOVE THE CLOUDS',
-    image: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=800&q=80',
-  },
-];
-
-function Topography({ routeRef }) {
-  return (
-    <svg className="topography" viewBox="0 0 700 700" aria-hidden="true" focusable="false">
-      {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((ring) => (
-        <ellipse
-          key={ring}
-          cx="375"
-          cy="347"
-          rx={92 + ring * 29}
-          ry={65 + ring * 25}
-          transform="rotate(-31 375 347)"
-          className={`topography-line topo-${ring}`}
-        />
-      ))}
-      <path
-        ref={routeRef}
-        className="route-trace"
-        d="M72 568 C166 501 159 438 254 432 S335 355 390 366 S466 295 450 230 S521 176 607 95"
-      />
-      <circle cx="72" cy="568" r="6" className="route-point route-start" />
-      <circle cx="607" cy="95" r="8" className="route-point route-end" />
-      <circle cx="254" cy="432" r="4" className="route-stop" />
-      <circle cx="450" cy="230" r="4" className="route-stop" />
-    </svg>
-  );
-}
 
 function SpotCard({ location, onUpvote, featuredRank }) {
   const catSlug = location.category?.slug || '';
@@ -151,156 +94,6 @@ function SpotCard({ location, onUpvote, featuredRank }) {
   );
 }
 
-function TrailStory({ locations }) {
-  const storyRef = useRef(null);
-  const [activeScene, setActiveScene] = useState(0);
-
-  const resolvedActs = useMemo(() => {
-    return STORY_PLACES.map((act) => {
-      const match = locations.find((l) =>
-        l.name.toLowerCase().includes(act.matchName.toLowerCase())
-      );
-      return {
-        ...act,
-        targetUrl: match ? `/location/${match.id}` : `/explore?focus=${act.fallbackId}`,
-        image: match?.images?.[0] || act.image,
-        rating: match ? (match.rating == null ? 'New' : Number(match.rating).toFixed(1)) : '4.8',
-        bestSeason: match?.bestSeason || 'Winter',
-      };
-    });
-  }, [locations]);
-
-  useLayoutEffect(() => {
-    const root = storyRef.current;
-    const stage = root?.querySelector('.story-stage');
-    const deck = root?.querySelector('.story-deck');
-    const route = root?.querySelector('.story-route-line');
-    const chapters = gsap.utils.toArray(root?.querySelectorAll('.story-chapter') || []);
-    if (!root || !stage || !deck || !chapters.length || prefersReducedMotion()) return undefined;
-
-    const context = gsap.context(() => {
-      const driver = { value: 0 };
-      const timeline = gsap.timeline({
-        scrollTrigger: {
-          trigger: root,
-          start: 'top top',
-          end: 'bottom bottom',
-          scrub: 0.75,
-          invalidateOnRefresh: true,
-        },
-      });
-      timeline.fromTo(
-        deck,
-        { rotateX: 8, rotateY: -14, yPercent: 4, scale: 0.9 },
-        { rotateX: -5, rotateY: 14, yPercent: -4, scale: 1, ease: 'none' },
-        0
-      );
-      if (route) {
-        timeline.fromTo(route, { strokeDashoffset: 320 }, { strokeDashoffset: -120, ease: 'none' }, 0);
-      }
-      timeline.to(
-        driver,
-        {
-          value: STORY_PLACES.length - 0.01,
-          ease: 'none',
-          onUpdate: () => {
-            const idx = Math.min(STORY_PLACES.length - 1, Math.floor(driver.value));
-            setActiveScene((prev) => (prev !== idx ? idx : prev));
-            stage.dataset.scene = String(idx);
-            chapters.forEach((chapter, index) => {
-              chapter.classList.toggle('is-active', index === idx);
-              if (index === idx) chapter.setAttribute('aria-current', 'step');
-              else chapter.removeAttribute('aria-current');
-            });
-          },
-        },
-        0
-      );
-    }, root);
-
-    return () => context.revert();
-  }, []);
-
-  return (
-    <>
-      <header className="story-intro">
-        <span className="section-index">02 / THE LAND IN THREE ACTS</span>
-        <h2 id="story-title">Step beyond<br />the city line.</h2>
-        <p>Scroll through three landscapes around Bangalore. Each one asks you to arrive a little differently.</p>
-        <span className="story-scroll-cue"><span /> Keep moving to travel the map</span>
-      </header>
-      <section id="trail-story" className="trail-story" ref={storyRef} aria-labelledby="story-title">
-        <div className="story-chapters">
-          {resolvedActs.map((place, index) => (
-            <article
-              className={`story-chapter${index === 0 ? ' is-active' : ''}`}
-              id={`trail-chapter-${index + 1}`}
-              aria-current={index === 0 ? 'step' : undefined}
-              key={place.fallbackId}
-            >
-              <div className="story-chapter-meta">
-                <span>{place.marker}</span>
-                <span>0{index + 1} / 03</span>
-              </div>
-              <h3>{place.title}</h3>
-              <p className="story-place-name">
-                <MapPin size={14} aria-hidden="true" /> {place.place} · ★ {place.rating} · {place.bestSeason}
-              </p>
-              <p className="story-chapter-note">{place.note}</p>
-              <Link className="story-chapter-link" to={place.targetUrl}>
-                Read the field dossier <ArrowRight size={15} aria-hidden="true" />
-              </Link>
-              <a
-                className="story-next"
-                href={`#trail-chapter-${index === resolvedActs.length - 1 ? 1 : index + 2}`}
-                aria-label={index === resolvedActs.length - 1 ? 'Return to the first story' : 'Continue to the next landscape'}
-              >
-                <span>{index === resolvedActs.length - 1 ? 'START AGAIN' : 'NEXT LANDSCAPE'}</span>
-                <ArrowDown size={15} aria-hidden="true" />
-              </a>
-            </article>
-          ))}
-        </div>
-        <div className="story-stage" data-scene={activeScene} aria-hidden="true">
-          <div className="story-stage-header">
-            <span><span className="story-stage-dot" /> FIELD STUDY / 03</span>
-            <span>SCROLL TO TRACE</span>
-          </div>
-          <div className="story-stage-surface">
-            <div className="story-contours"><Topography /></div>
-            <div className="story-deck">
-              {resolvedActs.map((place, index) => (
-                <div className={`story-photo story-photo-${index}`} key={place.fallbackId}>
-                  <img
-                    src={place.image}
-                    alt=""
-                    loading={index === 0 ? 'eager' : 'lazy'}
-                    decoding="async"
-                    width="480"
-                    height="380"
-                  />
-                  <span className="story-photo-index">0{index + 1}</span>
-                </div>
-              ))}
-              <div className="story-route-pin story-route-pin-start"><MapPin size={17} /></div>
-              <div className="story-route-pin story-route-pin-end"><MapPin size={17} /></div>
-            </div>
-            <svg className="story-route-overlay" viewBox="0 0 700 620" aria-hidden="true">
-              <path className="story-route-line" d="M90 505 C140 415 250 465 300 365 S420 315 440 242 S510 138 618 91" />
-            </svg>
-            <div className="story-coordinate story-coordinate-top">{resolvedActs[activeScene]?.coords}</div>
-            <div className="story-coordinate story-coordinate-bottom">FIELD NOTES<br /><b>BENGALURU EDGE</b></div>
-          </div>
-          <div className="story-stage-footer">
-            <span>CONTOUR / <b><span className="story-current-number">0{activeScene + 1}</span> / 03</b></span>
-            <span className="story-footer-bars"><i /><i /><i /></span>
-          </div>
-        </div>
-      </section>
-    </>
-  );
-}
-
 export default function Home() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -309,9 +102,6 @@ export default function Home() {
   const heroMapTiltRef = useRef(null);
   const heroRouteRef = useRef(null);
   const heroCompassRef = useRef(null);
-  const indexListRef = useRef(null);
-  const previewBoxRef = useRef(null);
-  const previewImgRef = useRef(null);
 
   const [locations, setLocations] = useState([]);
   const [categoryCount, setCategoryCount] = useState(3);
@@ -507,63 +297,6 @@ export default function Home() {
 
     return () => ctx.revert();
   }, []);
-
-  // Cursor-Following Photo Preview for Field Archive Index
-  useEffect(() => {
-    const list = indexListRef.current;
-    const box = previewBoxRef.current;
-    const img = previewImgRef.current;
-    if (!list || !box || !img || isTouch() || prefersReducedMotion()) return undefined;
-
-    const xTo = gsap.quickTo(box, 'x', { duration: 0.55, ease: 'power3.out' });
-    const yTo = gsap.quickTo(box, 'y', { duration: 0.55, ease: 'power3.out' });
-    const rotTo = gsap.quickTo(box, 'rotate', { duration: 0.75, ease: 'power3.out' });
-    let lastX = 0;
-    let px = 0;
-    let py = 0;
-
-    const move = (e) => {
-      px = e.clientX;
-      py = e.clientY;
-      xTo(px);
-      yTo(py);
-      rotTo(gsap.utils.clamp(-10, 10, (px - lastX) * 0.55));
-      lastX = px;
-    };
-
-    const show = (e) => {
-      const src = e.currentTarget.getAttribute('data-preview');
-      if (!src) return;
-      img.src = src;
-      gsap.to(box, { autoAlpha: 1, scale: 1, duration: 0.4, ease: ease.out, overwrite: 'auto' });
-    };
-
-    const hide = () => {
-      gsap.to(box, { autoAlpha: 0, scale: 0.88, duration: 0.35, ease: ease.out, overwrite: 'auto' });
-    };
-
-    const links = list.querySelectorAll('a[data-preview]');
-    links.forEach((a) => {
-      a.addEventListener('pointerenter', show);
-      a.addEventListener('focus', show);
-    });
-    list.addEventListener('pointerleave', hide);
-    window.addEventListener('pointermove', move, { passive: true });
-    const offScroll = onScroll(() => {
-      const hovered = document.elementFromPoint(px, py);
-      if (!hovered || !list.contains(hovered)) hide();
-    });
-
-    return () => {
-      links.forEach((a) => {
-        a.removeEventListener('pointerenter', show);
-        a.removeEventListener('focus', show);
-      });
-      list.removeEventListener('pointerleave', hide);
-      window.removeEventListener('pointermove', move);
-      offScroll();
-    };
-  }, [locations, category]);
 
   const sortedByCategory = useMemo(() => {
     const filtered = locations.filter((location) => {
@@ -763,7 +496,7 @@ export default function Home() {
         </div>
       </section>
 
-      <TrailStory locations={locations} />
+      <TrailStorySection locations={locations} />
 
       <section className="discover-section" id="discover" aria-labelledby="discover-title">
         <div className="section-head">
@@ -812,43 +545,7 @@ export default function Home() {
           </div>
         )}
 
-        {archiveRows.length > 0 && (
-          <div className="home-archive" aria-label="Additional verified places ledger">
-            <div className="home-archive-head">
-              <span>FIELD LEDGER / MORE VERIFIED ROUTES</span>
-              <span>{sortedByCategory.length} TOTAL IN ATLAS</span>
-            </div>
-            <ul className="home-archive-list" ref={indexListRef}>
-              {archiveRows.map((item, idx) => (
-                <li key={item.id}>
-                  <Link
-                    to={`/location/${item.id}`}
-                    data-preview={item.images?.[0]}
-                    className="home-archive-row"
-                  >
-                    <span className="archive-num">0{idx + 6}</span>
-                    <img
-                      src={item.images?.[0]}
-                      alt=""
-                      className="archive-thumb-mobile"
-                      loading="lazy"
-                      width="48"
-                      height="36"
-                    />
-                    <strong className="archive-name">{item.name}</strong>
-                    <span className="archive-cat">{item.categoryName}</span>
-                    <span className="archive-season">{item.bestSeason}</span>
-                    <span className="archive-rating">★ {item.rating == null ? 'New' : Number(item.rating).toFixed(1)}</span>
-                    <ArrowUpRight size={15} className="archive-arrow" aria-hidden="true" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-            <div className="home-index-preview" ref={previewBoxRef} aria-hidden="true">
-              <img ref={previewImgRef} alt="" />
-            </div>
-          </div>
-        )}
+        <FieldArchiveLedger archiveRows={archiveRows} totalCount={sortedByCategory.length} />
 
         <div className="section-footnote">
           <span>New here?</span>
