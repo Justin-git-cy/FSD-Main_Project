@@ -15,6 +15,9 @@ export default defineConfig({
   build: {
     outDir: 'build',
     emptyOutDir: true,
+    commonjsOptions: {
+      include: [/shared/, /node_modules/],
+    },
   },
   test: {
     environment: 'jsdom',
