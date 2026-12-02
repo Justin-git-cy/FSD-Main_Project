@@ -8,6 +8,7 @@ import {
   Send,
   ShieldAlert,
 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext';
 import { addLocation, fetchCategories } from '../utils/storage';
 import FieldMap from '../components/map/FieldMap';
@@ -18,6 +19,7 @@ const DEFAULT_IMG =
 
 export default function AddLocation() {
   const { user, authLoading } = useAuth();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const mapInstanceRef = useRef(null);
 
@@ -139,6 +141,7 @@ export default function AddLocation() {
 
     try {
       const added = await addLocation(newLoc);
+      queryClient.invalidateQueries({ queryKey: ['locations'] });
       navigate(`/location/${added.id || added._id}`);
     } catch (err) {
       setSubmitError(err.message || 'Could not publish location. Please try again.');

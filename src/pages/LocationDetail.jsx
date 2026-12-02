@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -17,19 +17,18 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import {
-  deleteLocation,
-  deleteReview,
-  fetchLocationById,
-  fetchLocations,
-  fetchReviewsForLocation,
-  getPreferences,
-  getWeather,
-  submitReview,
-  upvoteLocation,
-  verifyLocation,
-} from '../utils/storage';
+import { getPreferences, getWeather } from '../utils/storage';
 import { calculateDistance, getActiveWeatherWarning } from '../utils/scoring';
+import {
+  useDeleteLocationMutation,
+  useDeleteReviewMutation,
+  useLocation,
+  useLocationReviews,
+  useNearbyLocations,
+  useReviewMutation,
+  useUpvoteMutation,
+  useVerifyMutation,
+} from '../hooks/useViewPointQueries';
 import { useReveal } from '../engine';
 import StarRating from '../components/StarRating';
 import FieldMap from '../components/map/FieldMap';
@@ -43,11 +42,6 @@ export default function LocationDetail() {
   const navigate = useNavigate();
   const pageRef = useRef(null);
 
-  const [location, setLocation] = useState(null);
-  const [allLocations, setAllLocations] = useState([]);
-  const [reviews, setReviews] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
   const [activeImage, setActiveImage] = useState(0);
   const [copiedCoords, setCopiedCoords] = useState(false);
   const [climate, setClimate] = useState(getWeather());
@@ -57,50 +51,44 @@ export default function LocationDetail() {
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
   const [reviewStatus, setReviewStatus] = useState({ type: '', message: '' });
-  const [submittingReview, setSubmittingReview] = useState(false);
+
+  const {
+    data: location,
+    isLoading: loading,
+    error: queryError,
+    refetch,
+  } = useLocation(id);
+
+  const resolvedLocId = location?._id || location?.id;
+  const { data: nearbySpots = [] } = useNearbyLocations(resolvedLocId, { maxKm: 80, limit: 3 });
+  const { data: reviews = [] } = useLocationReviews(resolvedLocId);
+
+  const upvoteMutation = useUpvoteMutation();
+  const verifyMutation = useVerifyMutation();
+  const deleteLocationMutation = useDeleteLocationMutation();
+  const reviewMutation = useReviewMutation();
+  const deleteReviewMutation = useDeleteReviewMutation();
+
+  const loadError = queryError && queryError.status !== 404
+    ? queryError.message || 'Unable to load location dossier.'
+    : '';
 
   useReveal(pageRef, [location?.id]);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setLoadError('');
-    try {
-      const [locData, locsList] = await Promise.all([
-        fetchLocationById(id),
-        fetchLocations({ status: 'verified' }),
-      ]);
-      setLocation(locData);
-      setAllLocations(locsList);
-      setActiveImage(0);
-
-      if (locData) {
-        const revs = await fetchReviewsForLocation(locData._id || locData.id);
-        setReviews(revs);
-      }
-    } catch (err) {
-      if (err.status === 404) {
-        setLocation(null);
-      } else {
-        setLoadError(err.message || 'Unable to load location dossier.');
-      }
-    } finally {
-      setLoading(false);
-    }
+  useEffect(() => {
+    setActiveImage(0);
   }, [id]);
 
   useEffect(() => {
-    loadData();
     const syncWeather = () => setClimate(getWeather());
     const syncPrefs = () => setPrefs(getPreferences());
     window.addEventListener('weatherChanged', syncWeather);
     window.addEventListener('preferencesChanged', syncPrefs);
-    window.addEventListener('reviewsUpdated', loadData);
     return () => {
       window.removeEventListener('weatherChanged', syncWeather);
       window.removeEventListener('preferencesChanged', syncPrefs);
-      window.removeEventListener('reviewsUpdated', loadData);
     };
-  }, [loadData]);
+  }, []);
 
   const distanceKm = useMemo(() => {
     if (!location) return null;
@@ -114,19 +102,6 @@ export default function LocationDetail() {
     ) / 10;
   }, [location, prefs]);
 
-  const nearbySpots = useMemo(() => {
-    if (!location || !allLocations.length) return [];
-    return allLocations
-      .filter((item) => item.id !== location.id && item.verificationStatus === 'verified')
-      .map((item) => ({
-        ...item,
-        distanceKm:
-          Math.round(calculateDistance(location.lat, location.lng, item.lat, item.lng) * 10) / 10,
-      }))
-      .sort((a, b) => a.distanceKm - b.distanceKm)
-      .slice(0, 3);
-  }, [location, allLocations]);
-
   const activeWeatherWarning = useMemo(() => {
     return getActiveWeatherWarning(location, climate);
   }, [location, climate]);
@@ -138,8 +113,7 @@ export default function LocationDetail() {
       return;
     }
     try {
-      const updated = await upvoteLocation(location.id);
-      if (updated) setLocation(updated);
+      await upvoteMutation.mutateAsync(location.id);
     } catch (err) {
       setReviewStatus({ type: 'danger', message: err.message || 'Could not record upvote.' });
     }
@@ -161,8 +135,7 @@ export default function LocationDetail() {
   const handleVerify = async () => {
     if (!location) return;
     try {
-      const updated = await verifyLocation(location.id, 'verified');
-      if (updated) setLocation(updated);
+      await verifyMutation.mutateAsync({ locationId: location.id, status: 'verified' });
     } catch (err) {
       setReviewStatus({ type: 'danger', message: err.message || 'Could not verify spot.' });
     }
@@ -171,7 +144,7 @@ export default function LocationDetail() {
   const handleDeleteLocation = async () => {
     if (!location || !window.confirm(`Delete "${location.name}" and all its reviews?`)) return;
     try {
-      await deleteLocation(location.id);
+      await deleteLocationMutation.mutateAsync(location.id);
       navigate('/explore', { replace: true });
     } catch (err) {
       setReviewStatus({ type: 'danger', message: err.message || 'Could not delete location.' });
@@ -181,8 +154,7 @@ export default function LocationDetail() {
   const handleDeleteReview = async (reviewId) => {
     if (!window.confirm('Delete your field note?')) return;
     try {
-      await deleteReview(reviewId);
-      await loadData();
+      await deleteReviewMutation.mutateAsync({ reviewId, locationId: resolvedLocId });
     } catch (err) {
       setReviewStatus({ type: 'danger', message: err.message || 'Could not delete review.' });
     }
@@ -206,12 +178,11 @@ export default function LocationDetail() {
       return;
     }
 
-    setSubmittingReview(true);
     setReviewStatus({ type: '', message: '' });
 
     try {
-      await submitReview({
-        location: location._id || location.id,
+      await reviewMutation.mutateAsync({
+        location: resolvedLocId,
         rating: reviewRating,
         comment: reviewComment.trim(),
       });
@@ -220,11 +191,8 @@ export default function LocationDetail() {
         type: 'ok',
         message: 'Field note saved and community rating updated.',
       });
-      await loadData();
     } catch (err) {
       setReviewStatus({ type: 'danger', message: err.message || 'Could not save review.' });
-    } finally {
-      setSubmittingReview(false);
     }
   };
 
@@ -255,7 +223,7 @@ export default function LocationDetail() {
               </p>
               <div style={{ display: 'flex', gap: 10 }}>
                 {loadError && (
-                  <button type="button" className="vp-btn-secondary" onClick={loadData}>
+                  <button type="button" className="vp-btn-secondary" onClick={() => refetch()}>
                     Retry
                   </button>
                 )}
@@ -426,7 +394,7 @@ export default function LocationDetail() {
               reviewComment={reviewComment}
               onCommentChange={setReviewComment}
               reviewStatus={reviewStatus}
-              submittingReview={submittingReview}
+              submittingReview={reviewMutation.isPending}
               onSubmitReview={handleSubmitReview}
               onDeleteReview={handleDeleteReview}
             />

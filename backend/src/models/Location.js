@@ -36,6 +36,17 @@ const locationSchema = new mongoose.Schema(
       min: -180,
       max: 180,
     },
+    geo: {
+      type: {
+        type: String,
+        enum: ['Point'],
+        default: 'Point',
+      },
+      coordinates: {
+        type: [Number], // [lng, lat]
+        default: undefined,
+      },
+    },
     rating: {
       type: Number,
       default: null,
@@ -93,7 +104,19 @@ const locationSchema = new mongoose.Schema(
   }
 );
 
+// Keep GeoJSON Point synchronized with lat/lng before validation & indexing
+locationSchema.pre('validate', function syncGeoPoint(next) {
+  if (Number.isFinite(this.lat) && Number.isFinite(this.lng)) {
+    this.geo = {
+      type: 'Point',
+      coordinates: [this.lng, this.lat],
+    };
+  }
+  next();
+});
+
 // Index for geo queries, filtering, and text search
+locationSchema.index({ geo: '2dsphere' });
 locationSchema.index({ lat: 1, lng: 1 });
 locationSchema.index({ verificationStatus: 1, upvotes: -1 });
 locationSchema.index({ name: 'text', description: 'text' });

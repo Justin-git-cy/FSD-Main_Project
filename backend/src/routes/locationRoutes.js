@@ -3,6 +3,7 @@ const router = express.Router();
 const {
   getLocations,
   getLocationById,
+  getNearbyLocations,
   createLocation,
   updateLocation,
   deleteLocation,
@@ -22,6 +23,7 @@ const {
 router.get('/', optionalAuth, getLocations);
 router.post('/', protect, validate(createLocationSchema), createLocation);
 router.post('/recommendations', optionalAuth, validate(recommendationsSchema), getRecommendations);
+router.get('/:id/nearby', optionalAuth, getNearbyLocations);
 router.get('/:id', optionalAuth, getLocationById);
 router.put('/:id', protect, validate(updateLocationSchema), updateLocation);
 router.delete('/:id', protect, deleteLocation);

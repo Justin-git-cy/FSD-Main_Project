@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -11,12 +11,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import {
-  fetchRecommendations,
-  getPreferences,
-  getWeather,
-  upvoteLocation,
-} from '../utils/storage';
+import { getPreferences, getWeather } from '../utils/storage';
+import { useRecommendations, useUpvoteMutation } from '../hooks/useViewPointQueries';
 import { useReveal } from '../engine';
 import StarRating from '../components/StarRating';
 import './Recommendations.css';
@@ -25,43 +21,35 @@ export default function Recommendations() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const pageRef = useRef(null);
-  const [rankedList, setRankedList] = useState([]);
   const [prefs, setPrefs] = useState(getPreferences());
   const [climate, setClimate] = useState(getWeather());
-  const [loading, setLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState('');
+  const [actionError, setActionError] = useState('');
+
+  const {
+    data: rankedList = [],
+    isLoading: loading,
+    error: queryError,
+    refetch: loadRankings,
+  } = useRecommendations(prefs, climate);
+  const upvoteMutation = useUpvoteMutation();
+
+  const errorMsg = actionError || queryError?.message || '';
 
   useReveal(pageRef, [rankedList.length]);
 
-  const loadRankings = useCallback(async () => {
-    const activePrefs = getPreferences();
-    const activeWeather = getWeather();
-    setPrefs(activePrefs);
-    setClimate(activeWeather);
-    setErrorMsg('');
-
-    try {
-      const ranked = await fetchRecommendations(activePrefs, activeWeather);
-      setRankedList(ranked);
-    } catch (err) {
-      setErrorMsg(err.message || 'Unable to generate recommendations from the server.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    loadRankings();
-    window.addEventListener('locationsUpdated', loadRankings);
-    window.addEventListener('weatherChanged', loadRankings);
-    window.addEventListener('preferencesChanged', loadRankings);
+    const syncState = () => {
+      setPrefs(getPreferences());
+      setClimate(getWeather());
+    };
+    window.addEventListener('weatherChanged', syncState);
+    window.addEventListener('preferencesChanged', syncState);
 
     return () => {
-      window.removeEventListener('locationsUpdated', loadRankings);
-      window.removeEventListener('weatherChanged', loadRankings);
-      window.removeEventListener('preferencesChanged', loadRankings);
+      window.removeEventListener('weatherChanged', syncState);
+      window.removeEventListener('preferencesChanged', syncState);
     };
-  }, [loadRankings]);
+  }, []);
 
   const handleUpvote = async (id) => {
     if (!user) {
@@ -69,10 +57,10 @@ export default function Recommendations() {
       return;
     }
     try {
-      await upvoteLocation(id);
-      loadRankings();
+      setActionError('');
+      await upvoteMutation.mutateAsync(id);
     } catch (err) {
-      setErrorMsg(err.message || 'Could not update upvote.');
+      setActionError(err.message || 'Could not update upvote.');
     }
   };
 

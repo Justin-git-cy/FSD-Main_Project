@@ -396,6 +396,7 @@ const seed = async () => {
       difficulty: loc.difficulty,
       lat: loc.lat,
       lng: loc.lng,
+      geo: { type: 'Point', coordinates: [loc.lng, loc.lat] },
       rating: loc.rating,
       verificationStatus: loc.verificationStatus,
       upvotes: loc.upvotes,

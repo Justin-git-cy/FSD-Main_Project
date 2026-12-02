@@ -92,6 +92,8 @@ export const fetchLocations = async (params = {}) => {
   if (params.difficulty && params.difficulty !== 'all') qs.set('difficulty', params.difficulty);
   if (params.search) qs.set('search', params.search);
   if (params.sort) qs.set('sort', params.sort);
+  if (params.page) qs.set('page', String(params.page));
+  if (params.limit) qs.set('limit', String(params.limit));
 
   const queryStr = qs.toString() ? `?${qs.toString()}` : '';
   const json = await apiRequest(`/locations${queryStr}`);
@@ -102,6 +104,17 @@ export const fetchLocationById = async (id) => {
   if (!id) return null;
   const json = await apiRequest(`/locations/${encodeURIComponent(id)}`);
   return normalizeLocation(json.data);
+};
+
+export const fetchNearbyLocations = async (id, { maxKm = 80, limit = 3 } = {}) => {
+  if (!id) return [];
+  const json = await apiRequest(
+    `/locations/${encodeURIComponent(id)}/nearby?maxKm=${encodeURIComponent(maxKm)}&limit=${encodeURIComponent(limit)}`
+  );
+  return (json.data || []).map((loc) => ({
+    ...normalizeLocation(loc),
+    distanceKm: Number(loc.distanceKm || 0),
+  }));
 };
 
 export const addLocation = async (location) => {

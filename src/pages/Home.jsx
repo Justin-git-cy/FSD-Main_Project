@@ -6,7 +6,8 @@ import {
   Trees, Wind
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { fetchCategories, fetchLocations, getPreferences, getWeather, setWeather, upvoteLocation } from '../utils/storage';
+import { getPreferences, getWeather, setWeather } from '../utils/storage';
+import { useCategories, useLocations, useUpvoteMutation } from '../hooks/useViewPointQueries';
 import { rankLocations } from '../utils/scoring';
 import { ease, idle, prefersReducedMotion } from '../engine';
 import { gsap } from 'gsap';
@@ -103,39 +104,27 @@ export default function Home() {
   const heroRouteRef = useRef(null);
   const heroCompassRef = useRef(null);
 
-  const [locations, setLocations] = useState([]);
-  const [categoryCount, setCategoryCount] = useState(3);
   const [category, setCategory] = useState('all');
   const [climate, setClimate] = useState(() => getWeather());
   const [season, setSeason] = useState(() => getWeather().season || 'winter');
 
-  const syncLocations = useCallback(() => {
-    fetchLocations({ status: 'verified' })
-      .then((locs) => setLocations(locs))
-      .catch(() => {});
-  }, []);
+  const { data: locations = [] } = useLocations({ status: 'verified' });
+  const { data: categories = [] } = useCategories();
+  const upvoteMutation = useUpvoteMutation();
+  const categoryCount = categories.length > 0 ? categories.length : 3;
 
   useEffect(() => {
-    syncLocations();
-    fetchCategories()
-      .then((cats) => {
-        if (cats.length > 0) setCategoryCount(cats.length);
-      })
-      .catch(() => {});
-
     const syncClimate = () => {
       const current = getWeather();
       setClimate(current);
       setSeason(current.season || 'winter');
     };
     syncClimate();
-    window.addEventListener('locationsUpdated', syncLocations);
     window.addEventListener('weatherChanged', syncClimate);
     return () => {
-      window.removeEventListener('locationsUpdated', syncLocations);
       window.removeEventListener('weatherChanged', syncClimate);
     };
-  }, [syncLocations]);
+  }, []);
 
   // Hero Entry + Idle Pointer/Tick Driver + Scroll Fold + Scroll-Driven Section Choreography
   useLayoutEffect(() => {
@@ -341,8 +330,7 @@ export default function Home() {
       return;
     }
     try {
-      await upvoteLocation(id);
-      syncLocations();
+      await upvoteMutation.mutateAsync(id);
     } catch {
       // handled by api client
     }

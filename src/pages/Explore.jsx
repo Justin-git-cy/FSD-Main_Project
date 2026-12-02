@@ -2,12 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
-  fetchLocations,
   getPreferences,
   getWeather,
-  upvoteLocation,
-  verifyLocation,
 } from '../utils/storage';
+import {
+  useLocations,
+  useUpvoteMutation,
+  useVerifyMutation,
+} from '../hooks/useViewPointQueries';
 import { calculateDistance, getActiveWeatherWarning } from '../utils/scoring';
 import { fetchRoadRoute } from '../utils/routing';
 import {
@@ -35,12 +37,21 @@ export default function Explore() {
   const [searchParams, setSearchParams] = useSearchParams();
   const focusId = searchParams.get('focus');
 
-  const [locations, setLocations] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [selectedLoc, setSelectedLoc] = useState(null);
   const [climate, setClimate] = useState(getWeather());
   const [mobileView, setMobileView] = useState('map');
+
+  const {
+    data: locations = [],
+    isLoading: loading,
+    error: queryError,
+    refetch: loadLocations,
+  } = useLocations();
+  const upvoteMutation = useUpvoteMutation();
+  const verifyMutation = useVerifyMutation();
+
+  const resolvedErrorMsg = errorMsg || queryError?.message || '';
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -101,37 +112,19 @@ export default function Explore() {
     detectLiveLocation(false);
   }, [detectLiveLocation]);
 
-  const loadLocations = useCallback(() => {
-    setErrorMsg('');
-    fetchLocations()
-      .then((data) => {
-        setLocations(data);
-        setLoading(false);
-      })
-      .catch((err) => {
-        setErrorMsg(err.message || 'Unable to load atlas locations.');
-        setLoading(false);
-      });
-  }, []);
-
   useEffect(() => {
-    loadLocations();
     const syncWeather = () => setClimate(getWeather());
     const syncPrefs = () =>
       setUserOrigin((prev) =>
         prev.source === 'saved' ? { ...getPreferences().currentLocation, source: 'saved' } : prev
       );
-    window.addEventListener('storage', loadLocations);
-    window.addEventListener('locationsUpdated', loadLocations);
     window.addEventListener('weatherChanged', syncWeather);
     window.addEventListener('preferencesChanged', syncPrefs);
     return () => {
-      window.removeEventListener('storage', loadLocations);
-      window.removeEventListener('locationsUpdated', loadLocations);
       window.removeEventListener('weatherChanged', syncWeather);
       window.removeEventListener('preferencesChanged', syncPrefs);
     };
-  }, [loadLocations]);
+  }, []);
 
   const filteredLocs = useMemo(() => {
     let result = locations.map((loc) => ({
@@ -336,8 +329,7 @@ export default function Explore() {
       return;
     }
     try {
-      const updated = await upvoteLocation(id);
-      loadLocations();
+      const updated = await upvoteMutation.mutateAsync(id);
       if (updated && selectedLoc && selectedLoc.id === id) {
         setSelectedLoc(updated);
       }
@@ -360,8 +352,7 @@ export default function Explore() {
 
   const handleVerify = async (id) => {
     try {
-      const updated = await verifyLocation(id, 'verified');
-      loadLocations();
+      const updated = await verifyMutation.mutateAsync({ locationId: id, status: 'verified' });
       if (updated && selectedLoc && selectedLoc.id === id) {
         setSelectedLoc(updated);
       }
@@ -409,8 +400,11 @@ export default function Explore() {
         onSortChange={setSortBy}
         filteredLocs={filteredLocs}
         loading={loading}
-        errorMsg={errorMsg}
-        onRetry={loadLocations}
+        errorMsg={resolvedErrorMsg}
+        onRetry={() => {
+          setErrorMsg('');
+          loadLocations();
+        }}
         selectedLoc={selectedLoc}
         onSelectLoc={(loc) => {
           setSelectedLoc(loc);
