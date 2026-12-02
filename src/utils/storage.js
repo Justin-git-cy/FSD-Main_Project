@@ -242,6 +242,13 @@ export const fetchLiveWeather = async (lat = 12.9716, lng = 77.5946) => {
   return json.data;
 };
 
+export const fetchSpotWeather = async (lat, lng) => {
+  const json = await apiRequest(
+    `/weather?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}&forecast=1`
+  );
+  return json.data;
+};
+
 export const getWeather = () => {
   try {
     const saved = JSON.parse(sessionStorage.getItem(KEYS.WEATHER));

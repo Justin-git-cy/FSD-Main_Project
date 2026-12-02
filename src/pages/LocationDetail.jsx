@@ -32,6 +32,7 @@ import {
 import { useReveal } from '../engine';
 import StarRating from '../components/StarRating';
 import TrailMetaBadges from '../components/TrailMetaBadges';
+import SpotWeatherForecast from '../components/SpotWeatherForecast';
 import FieldMap from '../components/map/FieldMap';
 import DossierGallery from '../components/dossier/DossierGallery';
 import ReviewLedger from '../components/dossier/ReviewLedger';
@@ -417,6 +418,8 @@ export default function LocationDetail() {
                 <span>Lng {location.lng.toFixed(4)}</span>
               </div>
             </div>
+
+            <SpotWeatherForecast lat={location.lat} lng={location.lng} />
 
             {nearbySpots.length > 0 && (
               <div className="vp-panel">

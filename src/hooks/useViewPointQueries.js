@@ -10,6 +10,7 @@ import {
   fetchReviewsByUser,
   fetchReviewsForLocation,
   fetchSavedLocations,
+  fetchSpotWeather,
   submitReview,
   upvoteLocation,
   verifyLocation,
@@ -75,6 +76,15 @@ export const useSavedLocations = (enabled = true, options = {}) =>
     queryKey: ['saved-locations'],
     queryFn: fetchSavedLocations,
     enabled,
+    ...options,
+  });
+
+export const useSpotWeather = (lat, lng, options = {}) =>
+  useQuery({
+    queryKey: ['spot-weather', Number(lat)?.toFixed?.(2), Number(lng)?.toFixed?.(2)],
+    queryFn: () => fetchSpotWeather(lat, lng),
+    enabled: Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)),
+    staleTime: 10 * 60 * 1000,
     ...options,
   });
 

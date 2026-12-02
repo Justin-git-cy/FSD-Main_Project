@@ -30,6 +30,7 @@ import ExploreSidebar from '../components/explore/ExploreSidebar';
 import RouteDirectionsPanel from '../components/explore/RouteDirectionsPanel';
 import StarRating from '../components/StarRating';
 import TrailMetaBadges from '../components/TrailMetaBadges';
+import SpotWeatherForecast from '../components/SpotWeatherForecast';
 import './Explore.css';
 
 export default function Explore() {
@@ -486,6 +487,7 @@ export default function Explore() {
             <p className="vp-overlay-desc">{selectedLoc.description}</p>
 
             <TrailMetaBadges trailMeta={selectedLoc.trailMeta} compact />
+            <SpotWeatherForecast lat={selectedLoc.lat} lng={selectedLoc.lng} compact />
 
             <RouteDirectionsPanel
               userOrigin={userOrigin}
