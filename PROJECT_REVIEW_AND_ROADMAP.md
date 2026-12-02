@@ -1,5 +1,7 @@
 # ViewPoint — Engineering Review, Audit & v2 Roadmap
 
+> **Status:** All 4 phases below have been implemented and verified across **17 atomic commits** on branch `akash`.
+
 > **Purpose:** Comprehensive code-level critique, bug & security audit, target v2 architecture, and 4-phase execution roadmap to evolve **ViewPoint — Bangalore Field Guide** from a strong university full-stack prototype into a launch-ready, portfolio-grade outdoor discovery platform.
 
 ---
@@ -157,11 +159,11 @@ trailGeometry: {
 ### Phase 1 — Security, Auth & Database Hardening (Foundation)
 *Goal: Eliminate every P0 security, race-condition, and data-correctness flaw without breaking existing UI flows.*
 
-- [ ] **Pure `httpOnly` Cookie Auth:** Remove `localStorage` token persistence in `src/utils/api.js`; update `AuthContext.jsx` to always call `GET /api/auth/me` with `credentials: 'include'`; stop returning raw `token` in JSON responses (or ignore it client-side) and add strict `Origin`/`Referer` check on state-changing requests.
-- [ ] **Production Secret Guard:** Enforce startup validation in `backend/src/config/index.js` using Zod (`MONGODB_URI`, `JWT_SECRET` ≥ 32 chars, `CLIENT_URL`).
-- [ ] **Verified Google OAuth Linking:** In `authController.js`, require `payload.email_verified === true` before linking a Google identity to an existing local email account.
-- [ ] **Zod Request Validation & Helmet CSP:** Add `validate(schema)` middleware across `authRoutes`, `locationRoutes`, `reviewRoutes`, and `userRoutes`; sanitize URLs (`https://` only) and configure Helmet Content Security Policy allowlisting OpenStreetMap tiles, Google Identity Services, and Cloudinary/Unsplash images.
-- [ ] **Atomic MongoDB Mutations:** Rewrite `upvoteLocation` and `toggleSavedLocation` with atomic `$addToSet` / `$pull` operations; rewrite `syncLocationRating` with a `Review.aggregate()` pipeline and display `"Unrated / New"` when `reviewCount === 0`.
+- [x] **Pure `httpOnly` Cookie Auth:** Remove `localStorage` token persistence in `src/utils/api.js`; update `AuthContext.jsx` to always call `GET /api/auth/me` with `credentials: 'include'`; stop returning raw `token` in JSON responses (or ignore it client-side) and add strict `Origin`/`Referer` check on state-changing requests.
+- [x] **Production Secret Guard:** Enforce startup validation in `backend/src/config/index.js` using Zod (`MONGODB_URI`, `JWT_SECRET` ≥ 32 chars, `CLIENT_URL`).
+- [x] **Verified Google OAuth Linking:** In `authController.js`, require `payload.email_verified === true` before linking a Google identity to an existing local email account.
+- [x] **Zod Request Validation & Helmet CSP:** Add `validate(schema)` middleware across `authRoutes`, `locationRoutes`, `reviewRoutes`, and `userRoutes`; sanitize URLs (`https://` only) and configure Helmet Content Security Policy allowlisting OpenStreetMap tiles, Google Identity Services, and Cloudinary/Unsplash images.
+- [x] **Atomic MongoDB Mutations:** Rewrite `upvoteLocation` and `toggleSavedLocation` with atomic `$addToSet` / `$pull` operations; rewrite `syncLocationRating` with a `Review.aggregate()` pipeline and display `"Unrated / New"` when `reviewCount === 0`.
 
 **Phase 1 Acceptance Criteria:**
 - Zero tokens appear in `localStorage` or `sessionStorage`; page refresh preserves logged-in state purely via `vp_token` cookie.
@@ -173,13 +175,13 @@ trailGeometry: {
 ### Phase 2 — Vite Migration, Shared Modules & Geospatial Scaling
 *Goal: Modernize build speed, shrink initial bundle size, eliminate duplicated logic, and make geospatial queries O(log N).*
 
-- [ ] **CRA → Vite Migration:** Replace `react-scripts` with `vite` and `@vitejs/plugin-react`; configure `/api` dev proxy to `localhost:5000` and update production static serving path in `backend/src/app.js`.
-- [ ] **Shared Scoring Package:** Consolidate `src/utils/scoring.js` and `backend/src/utils/scoring.js` into a single universal module (`shared/scoring.js`) covered by unit tests.
-- [ ] **Bundled Leaflet & `<FieldMap />` Extraction:** Install `leaflet` via npm, remove blocking `<script>`/`<link>` tags from `index.html`, and extract a reusable `<FieldMap />` component supporting dark/light tile layers, custom SVG contour pins, radius circles, and polyline overlays.
-- [ ] **Route Code-Splitting & Page Decomposition:** Add `React.lazy()` + `<Suspense>` in `App.js` and break `Home.jsx`, `Explore.jsx`, `LocationDetail.jsx`, and `AddLocation.jsx` into focused subcomponents under `<300` lines each.
-- [ ] **TanStack Query Migration:** Replace manual `useEffect` fetches and `window.dispatchEvent` custom events with `useQuery` and `useMutation` (with optimistic UI on upvotes and bookmarks).
-- [ ] **MongoDB GeoJSON `2dsphere` + Pagination:** Backfill `geo: { type: 'Point', coordinates: [lng, lat] }` in `Location` model + `seed.js`, add `GET /api/locations/:id/nearby?maxKm=35&limit=4` via `$geoNear`, add cursor/page pagination to `GET /api/locations`, and omit raw `upvotedBy` arrays from list payloads.
-- [ ] **Backend Road-Routing Proxy:** Add `GET /api/routing` with server-side coordinate caching + OpenRouteService API primary provider + OSRM/Haversine fallback.
+- [x] **CRA → Vite Migration:** Replace `react-scripts` with `vite` and `@vitejs/plugin-react`; configure `/api` dev proxy to `localhost:5000` and update production static serving path in `backend/src/app.js`.
+- [x] **Shared Scoring Package:** Consolidate `src/utils/scoring.js` and `backend/src/utils/scoring.js` into a single universal module (`shared/scoring.js`) covered by unit tests.
+- [x] **Bundled Leaflet & `<FieldMap />` Extraction:** Install `leaflet` via npm, remove blocking `<script>`/`<link>` tags from `index.html`, and extract a reusable `<FieldMap />` component supporting dark/light tile layers, custom SVG contour pins, radius circles, and polyline overlays.
+- [x] **Route Code-Splitting & Page Decomposition:** Add `React.lazy()` + `<Suspense>` in `App.js` and break `Home.jsx`, `Explore.jsx`, `LocationDetail.jsx`, and `AddLocation.jsx` into focused subcomponents under `<300` lines each.
+- [x] **TanStack Query Migration:** Replace manual `useEffect` fetches and `window.dispatchEvent` custom events with `useQuery` and `useMutation` (with optimistic UI on upvotes and bookmarks).
+- [x] **MongoDB GeoJSON `2dsphere` + Pagination:** Backfill `geo: { type: 'Point', coordinates: [lng, lat] }` in `Location` model + `seed.js`, add `GET /api/locations/:id/nearby?maxKm=35&limit=4` via `$geoNear`, add cursor/page pagination to `GET /api/locations`, and omit raw `upvotedBy` arrays from list payloads.
+- [x] **Backend Road-Routing Proxy:** Add `GET /api/routing` with server-side coordinate caching + OpenRouteService API primary provider + OSRM/Haversine fallback.
 
 **Phase 2 Acceptance Criteria:**
 - Cold dev server boot `< 1.5s`; initial home-page JS bundle excludes Leaflet until `/explore` or `/location/:id` is visited.
@@ -190,10 +192,10 @@ trailGeometry: {
 ### Phase 3 — Media Uploads & Bangalore Trekking Intelligence
 *Goal: Deliver high-utility outdoor features tailored specifically to trekkers around Bengaluru.*
 
-- [ ] **Cloudinary Direct Photo Uploads:** Add `POST /api/uploads/signature` (authenticated) and replace raw URL text fields in `AddLocation.jsx` and `Profile.jsx` with a drag-and-drop uploader supporting up to 5 trail photos, upload progress bars, EXIF GPS stripping, and responsive `srcset` URLs.
-- [ ] **Trail Telemetry & EcoTourism Permit System:** Update `seed.js`, `AddLocation.jsx`, `LocationDetail.jsx`, and `Explore.jsx` with trail distance, elevation gain, duration, parking/water indicators, and **Karnataka EcoTourism (`Aranya Vihara`)** / ASI permit badges + direct booking links.
-- [ ] **Per-Spot Live Micro-Weather & 3-Day Forecast:** Extend `/api/weather` to return both current conditions and a 3-day daily summary (`precipitation_probability_max`, `temperature_2m_max/min`, `wind_speed_10m_max`) for each spot's exact coordinates and altitude.
-- [ ] **GPX / GeoJSON Hiking Trail Overlay:** Allow Pathfinders/explorers to attach a `.gpx` or drawn polyline on `AddLocation`, render the hiking trail in distinct dashed contour styling on `<FieldMap />`, and offer a 1-click **Download GPX** button on `LocationDetail`.
+- [x] **Cloudinary Direct Photo Uploads:** Add `POST /api/uploads/signature` (authenticated) and replace raw URL text fields in `AddLocation.jsx` and `Profile.jsx` with a drag-and-drop uploader supporting up to 5 trail photos, upload progress bars, EXIF GPS stripping, and responsive `srcset` URLs.
+- [x] **Trail Telemetry & EcoTourism Permit System:** Update `seed.js`, `AddLocation.jsx`, `LocationDetail.jsx`, and `Explore.jsx` with trail distance, elevation gain, duration, parking/water indicators, and **Karnataka EcoTourism (`Aranya Vihara`)** / ASI permit badges + direct booking links.
+- [x] **Per-Spot Live Micro-Weather & 3-Day Forecast:** Extend `/api/weather` to return both current conditions and a 3-day daily summary (`precipitation_probability_max`, `temperature_2m_max/min`, `wind_speed_10m_max`) for each spot's exact coordinates and altitude.
+- [x] **GPX / GeoJSON Hiking Trail Overlay:** Allow Pathfinders/explorers to attach a `.gpx` or drawn polyline on `AddLocation`, render the hiking trail in distinct dashed contour styling on `<FieldMap />`, and offer a 1-click **Download GPX** button on `LocationDetail`.
 
 **Phase 3 Acceptance Criteria:**
 - Explorers can upload phone photos directly when submitting a spot without pasting external URLs.
@@ -204,11 +206,11 @@ trailGeometry: {
 ### Phase 4 — Offline Field Mode (PWA), Full-Stack Testing & CI/CD
 *Goal: Make saved trails reliable without cell signal and lock in regressions with automated CI gates.*
 
-- [ ] **PWA Offline Saved Dossiers:** Configure `vite-plugin-pwa` with precached app shell/fonts and an explicit **"Available Offline"** sync for user's Saved Locations (caching dossier JSON, active hazard notes, GPX path, and thumbnail images in Cache Storage / IndexedDB, plus an offline status pill in `Navbar`).
-- [ ] **Frontend Unit & Component Suite (Vitest):** Migrate `App.test.js` to Vitest and expand coverage to scoring edge cases, permit/hazard badge rendering, and `<FieldMap />` state transitions.
-- [ ] **Backend API Integration Suite (Supertest + `mongodb-memory-server`):** Test registration, login, `httpOnly` cookie session lifecycle, Google OAuth token verification mocks, RBAC role guards (`401`/`403`), atomic upvote concurrency, Zod validation errors, and `$geoNear` sorting.
-- [ ] **End-to-End Playwright Smoke Suite:** Add 5 headless Chromium E2E tests in `e2e/` covering discovery filtering, live weather planner score changes, auth persistence, location submission + Pathfinder verification, and review CRUD.
-- [ ] **Unified GitHub Actions Pipeline & Doc Sync:** Update `.github/workflows/ci.yml` to run Backend Integration Tests + Frontend Vitest + Vite Production Build + Playwright E2E, and update `README.md` and `DESIGN.md` to reflect the true v2 architecture.
+- [x] **PWA Offline Saved Dossiers:** Configure `vite-plugin-pwa` with precached app shell/fonts and an explicit **"Available Offline"** sync for user's Saved Locations (caching dossier JSON, active hazard notes, GPX path, and thumbnail images in Cache Storage / IndexedDB, plus an offline status pill in `Navbar`).
+- [x] **Frontend Unit & Component Suite (Vitest):** Migrate `App.test.js` to Vitest and expand coverage to scoring edge cases, permit/hazard badge rendering, and `<FieldMap />` state transitions.
+- [x] **Backend API Integration Suite (Supertest + `mongodb-memory-server`):** Test registration, login, `httpOnly` cookie session lifecycle, Google OAuth token verification mocks, RBAC role guards (`401`/`403`), atomic upvote concurrency, Zod validation errors, and `$geoNear` sorting.
+- [x] **End-to-End Playwright Smoke Suite:** Add 5 headless Chromium E2E tests in `e2e/` covering discovery filtering, live weather planner score changes, auth persistence, location submission + Pathfinder verification, and review CRUD.
+- [x] **Unified GitHub Actions Pipeline & Doc Sync:** Update `.github/workflows/ci.yml` to run Backend Integration Tests + Frontend Vitest + Vite Production Build + Playwright E2E, and update `README.md` and `DESIGN.md` to reflect the true v2 architecture.
 
 **Phase 4 Acceptance Criteria:**
 - Toggling Chrome DevTools to **Offline** still loads the app shell and allows reading any bookmarked trail dossier end-to-end.

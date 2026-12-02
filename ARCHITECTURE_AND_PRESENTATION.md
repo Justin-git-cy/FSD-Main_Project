@@ -23,36 +23,40 @@
 
 ```mermaid
 flowchart LR
-    subgraph Client["Frontend (React 19 SPA)"]
-        UI["Pages & UI<br/>(Home, Explore, Dossier, Profile, Auth)"]
-        Map["Leaflet.js Interactive Map<br/>+ OpenStreetMap Tiles"]
-        AuthCtx["AuthContext<br/>(JWT + Google Identity Services)"]
-        ApiClient["API Client (src/utils/api.js)"]
+    subgraph Client["Frontend (React 19 + Vite + PWA)"]
+        UI["Lazy Pages & UI<br/>(Home, Explore, Dossier, Profile, Auth)"]
+        Map["Bundled FieldMap (Leaflet.js + GPX)<br/>+ OpenStreetMap Tiles"]
+        Query["TanStack Query + IndexedDB Offline Cache"]
+        ApiClient["Cookie API Client (src/utils/api.js)"]
     end
 
     subgraph Server["Backend (Node.js + Express REST API)"]
-        Sec["Security Layer<br/>(Helmet, CORS, Rate Limit, Compression)"]
-        AuthMW["Auth Middleware<br/>(JWT Verify + Role Guard)"]
-        Controllers["Controllers<br/>(Auth, Users, Locations, Reviews, Weather)"]
-        Scoring["Climate Scoring Engine<br/>(Haversine + Weather Penalties)"]
+        Sec["Security Layer<br/>(Helmet CSP, CORS, Rate Limit, CSRF Origin Check)"]
+        AuthMW["Auth & Validation<br/>(httpOnly Cookie JWT + Zod Schemas)"]
+        Controllers["Controllers<br/>(Auth, Users, Locations, Reviews, Weather, Routing, Uploads)"]
+        Scoring["Shared Climate Scoring Engine<br/>(shared/scoring.js)"]
     end
 
     subgraph Data["Persistence & External Services"]
-        Mongo[("MongoDB Atlas<br/>(Users, Locations, Reviews, Categories)")]
-        Google["Google OAuth 2.0<br/>(ID Token Verification)"]
-        OpenMeteo["Open-Meteo API<br/>(Live Bangalore Weather)"]
+        Mongo[("MongoDB Atlas<br/>(2dsphere GeoJSON + Atomic Ops)")]
+        Google["Google OAuth 2.0<br/>(Verified Email Guard)"]
+        OpenMeteo["Open-Meteo API<br/>(Live Micro-Weather + 3-Day Forecast)"]
+        Routing["OpenRouteService / OSRM<br/>(Cached Driving Directions)"]
+        Cloudinary["Cloudinary CDN<br/>(Signed Direct Photo Uploads)"]
     end
 
-    UI --> ApiClient
+    UI --> Query
     Map --> UI
-    AuthCtx --> ApiClient
-    ApiClient -->|HTTPS / JSON + Bearer JWT| Sec
+    Query --> ApiClient
+    ApiClient -->|HTTPS / JSON + httpOnly Cookie| Sec
     Sec --> AuthMW
     AuthMW --> Controllers
     Controllers --> Scoring
     Controllers -->|Mongoose ODM| Mongo
     Controllers -->|verifyIdToken| Google
     Controllers -->|15-min Cached Fetch| OpenMeteo
+    Controllers -->|30-min LRU Cached Fetch| Routing
+    UI -->|Signed Upload| Cloudinary
 ```
 
 ---
@@ -61,13 +65,13 @@ flowchart LR
 
 | Layer | Technologies | Purpose |
 | :--- | :--- | :--- |
-| **Frontend** | React 19, React Router v6, GSAP + Lenis, Lucide Icons | Single-page application, smooth choreography, responsive UI |
-| **Mapping & Routing** | Leaflet.js 1.9, OpenStreetMap, OSRM | Interactive pin exploration, live browser GPS marker, map-click origin picker, driving road polyline + turn-by-turn steps, Google Maps handoff |
-| **Backend** | Node.js, Express 4 | Modular REST API (Routes → Middleware → Controllers → Models) |
-| **Database** | MongoDB Atlas, Mongoose 8 | Cloud NoSQL storage with schema validation, virtuals, and geospatial/text indexes |
-| **Authentication** | Google Identity Services (`google-auth-library`), JWT, `bcryptjs`, `cookie-parser` | Google OAuth 2.0 sign-in, salted password hashing (12 rounds), stateless JWT + `httpOnly` cookie |
-| **Security & Perf** | `helmet`, `express-rate-limit`, `cors`, `compression` | Security headers, brute-force protection, credentialed CORS, gzip compression |
-| **Live Weather** | Open-Meteo Forecast API | Real-time Bangalore temperature, sky condition, humidity, and wind speed |
+| **Frontend** | React 19, Vite 6, React Router v6 (`React.lazy`), TanStack Query v5, `vite-plugin-pwa`, GSAP + Lenis | Lazy-loaded SPA, optimistic cache, IndexedDB offline saved dossiers, smooth scroll choreography |
+| **Mapping & Routing** | Bundled Leaflet.js 1.9, OpenStreetMap, Express `/api/routing` (ORS + OSRM), GPX 1.1 | Interactive pins, live GPS marker, cached road directions, dashed GPX hiking path overlays & downloads |
+| **Backend** | Node.js, Express 4, Zod | Modular REST API with strict schema validation and NoSQL key sanitization |
+| **Database** | MongoDB Atlas, Mongoose 8 (`2dsphere` + aggregations) | Cloud NoSQL storage with GeoJSON `$geoNear`, atomic `$addToSet`/`$pull`, and `$avg` rating sync |
+| **Authentication** | Google Identity Services (`google-auth-library`), pure `httpOnly` JWT cookies, `bcryptjs`, CSRF origin guard | Verified-email Google OAuth 2.0 sign-in, salted password hashing (12 rounds), XSS-resistant sessions |
+| **Security & Perf** | `helmet` (strict CSP), `express-rate-limit`, `cors`, `compression` | CSP headers, brute-force protection, credentialed CORS, gzip compression |
+| **Weather & Media** | Open-Meteo Forecast API (current + 3-day), Cloudinary signed uploads | Per-spot micro-weather & 3-day outlook (15-min cache) and direct optimized WebP photo uploads |
 
 ---
 
@@ -184,7 +188,10 @@ Base URL: `/api` (Development: `http://localhost:5000/api`)
 | Method | Endpoint | Access | Description |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | Public | Server health, MongoDB status, and OAuth readiness |
-| `GET` | `/api/weather` | Public | Live Bangalore weather via Open-Meteo (15-min cache) |
+| `GET` | `/api/weather` | Public | Live micro-weather & optional 3-day forecast (`?lat=&lng=&forecast=1`) via Open-Meteo (15-min cache) |
+| `GET` | `/api/routing` | Public | Cached road driving route proxy (ORS primary, OSRM secondary, Haversine fallback) |
+| `GET` | `/api/uploads/config` | Public | Returns Cloudinary direct upload availability |
+| `POST` | `/api/uploads/signature` | Protected | Generates signed SHA-1 Cloudinary upload params for trail/avatar photos |
 | `GET` | `/api/categories` | Public | List all terrain categories |
 
 ### Authentication (`/api/auth`)
@@ -209,8 +216,9 @@ Base URL: `/api` (Development: `http://localhost:5000/api`)
 ### Locations (`/api/locations`)
 | Method | Endpoint | Access | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/locations` | Public (Optional Auth) | Filter by `category`, `status`, `difficulty`, `search`, `sort` |
-| `GET` | `/api/locations/:id` | Public (Optional Auth) | Full location dossier + `hasUpvoted` / `isSaved` flags |
+| `GET` | `/api/locations` | Public (Optional Auth) | Filter & paginate (`page`, `limit`) by `category`, `status`, `difficulty`, `search`, `sort` |
+| `GET` | `/api/locations/:id/nearby` | Public (Optional Auth) | Nearest verified spots using MongoDB `2dsphere` `$geoNear` |
+| `GET` | `/api/locations/:id` | Public (Optional Auth) | Full location dossier + `trailMeta`, `trailGeometry`, `hasUpvoted`, `isSaved` |
 | `POST` | `/api/locations` | Protected | Submit new spot (auto-verified for Pathfinder/Admin) |
 | `PUT` | `/api/locations/:id` | Owner / Pathfinder / Admin | Edit location details |
 | `DELETE` | `/api/locations/:id` | Owner / Admin | Delete location and cascade-delete its reviews |
@@ -337,9 +345,9 @@ FSD-Main_Project/
 5. **Contribute & Verify:** Submit a spot on `/add-location` using click-to-pin map → show it in `/profile` (Saved Spots, My Discoveries, Pathfinder Verification Queue).
 
 ### Slide 9 — Verification & Testing
-- Unit tests (`App.test.js` — Haversine math, climate penalties, difficulty scoring, theme persistence).
-- End-to-end API verification across all 12 auth, CRUD, upvote, bookmark, review, weather, and 401-guard checks against live MongoDB Atlas.
-- Clean production React build (`npm run build`).
+- **Frontend Unit Tests (`src/App.test.jsx` — Vitest):** 8 tests covering Haversine math, climate penalties, difficulty scoring, theme persistence, `/api/routing` proxy fallback, unrated `StarRating`, `TrailMetaBadges` Aranya Vihara permits, and GPX round-trip parsing/export.
+- **Backend Integration Suite (`backend/tests/api.test.js` — Jest + Supertest + `mongodb-memory-server`):** 8 tests verifying `httpOnly` cookie auth, CSRF `Origin` `403`, Zod validation, RBAC, 15x parallel atomic upvote concurrency, `$avg` rating sync, `2dsphere` `$geoNear` nearby queries, and routing/weather contracts.
+- **Playwright Chromium E2E (`e2e/smoke.spec.js`):** 5 full-browser user journeys + clean Vite PWA production build (`npm run build`).
 
 ### Slide 10 — Future Scope & Q&A
 - Offline PWA trail maps & GPX route downloads, image upload to cloud storage (Cloudinary/S3), real-time trail condition alerts via WebSockets/push notifications.
