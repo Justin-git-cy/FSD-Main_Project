@@ -1,0 +1,41 @@
+.vp-trail-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 14px;
+}
+
+.vp-trail-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border: 1px solid var(--vp-line);
+  background: rgba(194, 214, 123, 0.14);
+  color: var(--vp-ink);
+}
+
+.vp-trail-pill--permit {
+  background: rgba(218, 128, 93, 0.18);
+  border-color: rgba(218, 128, 93, 0.45);
+  color: var(--vp-warn-ink, #8a3a1e);
+  text-decoration: none;
+}
+
+.vp-trail-pill--permit:hover {
+  background: rgba(218, 128, 93, 0.28);
+}
+
+.vp-trail-timings {
+  width: 100%;
+  font-size: 12px;
+  color: var(--vp-muted);
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

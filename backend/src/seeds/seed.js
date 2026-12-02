@@ -7,6 +7,7 @@ require('dotenv').config();
 const mongoose = require('mongoose');
 const connectDB = require('../config/db');
 const { User, Category, Location, Review } = require('../models');
+const { BANGALORE_TRAIL_META } = require('./trailMetaCatalog');
 
 // ─── Seed Data ───────────────────────────────────────────────
 
@@ -404,6 +405,7 @@ const seed = async () => {
       seasonalSuitability: loc.seasonalSuitability,
       bestSeason: loc.bestSeason,
       weatherWarnings: loc.weatherWarnings,
+      ...(BANGALORE_TRAIL_META[loc.name] ? { trailMeta: BANGALORE_TRAIL_META[loc.name] } : {}),
       createdBy:
         loc.createdByUsername === 'system'
           ? userMap['rohan_trekker'] // system locations attributed to Rohan

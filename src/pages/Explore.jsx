@@ -29,6 +29,7 @@ import { useLeafletMap } from '../components/map/useLeafletMap';
 import ExploreSidebar from '../components/explore/ExploreSidebar';
 import RouteDirectionsPanel from '../components/explore/RouteDirectionsPanel';
 import StarRating from '../components/StarRating';
+import TrailMetaBadges from '../components/TrailMetaBadges';
 import './Explore.css';
 
 export default function Explore() {
@@ -483,6 +484,8 @@ export default function Explore() {
             </div>
 
             <p className="vp-overlay-desc">{selectedLoc.description}</p>
+
+            <TrailMetaBadges trailMeta={selectedLoc.trailMeta} compact />
 
             <RouteDirectionsPanel
               userOrigin={userOrigin}

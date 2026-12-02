@@ -80,6 +80,7 @@ export const normalizeLocation = (loc) => {
       winter: 0.8,
     },
     weatherWarnings: loc.weatherWarnings || {},
+    trailMeta: loc.trailMeta || null,
   };
 };
 

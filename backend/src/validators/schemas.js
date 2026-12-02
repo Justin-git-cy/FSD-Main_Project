@@ -114,6 +114,24 @@ const weatherWarningsSchema = z
   })
   .optional();
 
+const trailMetaSchema = z
+  .object({
+    distanceKm: z.coerce.number().min(0).max(100).optional(),
+    elevationGainM: z.coerce.number().min(0).max(5000).optional(),
+    durationHours: z.coerce.number().min(0.25).max(48).optional(),
+    trailType: z
+      .enum(['out-and-back', 'loop', 'point-to-point', 'site-visit'])
+      .optional(),
+    permitRequired: z
+      .enum(['none', 'aranya-vihara', 'asi-ticket', 'local-forest-checkpost'])
+      .optional(),
+    permitUrl: optionalAvatarUrl.optional(),
+    entryTimings: z.string().trim().max(120).optional(),
+    parkingAvailable: z.boolean().optional(),
+    waterSource: z.boolean().optional(),
+  })
+  .optional();
+
 const createLocationSchema = {
   body: z.object({
     name: z.string().trim().min(1, 'Location name is required').max(120),
@@ -127,6 +145,7 @@ const createLocationSchema = {
     bestSeason: z.enum(['Summer', 'Monsoon', 'Winter']).default('Winter'),
     seasonalSuitability: seasonalSuitabilitySchema.optional(),
     weatherWarnings: weatherWarningsSchema,
+    trailMeta: trailMetaSchema,
   }),
 };
 
@@ -142,6 +161,7 @@ const updateLocationSchema = {
       bestSeason: z.enum(['Summer', 'Monsoon', 'Winter']).optional(),
       seasonalSuitability: seasonalSuitabilitySchema.optional(),
       weatherWarnings: weatherWarningsSchema,
+      trailMeta: trailMetaSchema,
     })
     .refine((obj) => Object.keys(obj).length > 0, {
       message: 'No valid update fields supplied',

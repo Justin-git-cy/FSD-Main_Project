@@ -39,6 +39,15 @@ export default function AddLocation() {
     winterSuitability: '0.9',
     rainyWarning: '',
     sunnyWarning: '',
+    distanceKm: '',
+    elevationGainM: '',
+    durationHours: '',
+    trailType: 'out-and-back',
+    permitRequired: 'none',
+    permitUrl: '',
+    entryTimings: '',
+    parkingAvailable: true,
+    waterSource: false,
   });
 
   const [errors, setErrors] = useState({});
@@ -122,6 +131,17 @@ export default function AddLocation() {
     if (formData.sunnyWarning.trim()) weatherWarnings.sunny = formData.sunnyWarning.trim();
 
     const selectedCat = categories.find((c) => c.id === formData.categoryId);
+    const trailMeta = {};
+    if (formData.distanceKm) trailMeta.distanceKm = parseFloat(formData.distanceKm);
+    if (formData.elevationGainM) trailMeta.elevationGainM = parseFloat(formData.elevationGainM);
+    if (formData.durationHours) trailMeta.durationHours = parseFloat(formData.durationHours);
+    trailMeta.trailType = formData.trailType;
+    trailMeta.permitRequired = formData.permitRequired;
+    if (formData.permitUrl.trim()) trailMeta.permitUrl = formData.permitUrl.trim();
+    if (formData.entryTimings.trim()) trailMeta.entryTimings = formData.entryTimings.trim();
+    trailMeta.parkingAvailable = Boolean(formData.parkingAvailable);
+    trailMeta.waterSource = Boolean(formData.waterSource);
+
     const newLoc = {
       name: formData.name.trim(),
       category: selectedCat?.mongoId || formData.categoryId,
@@ -138,6 +158,7 @@ export default function AddLocation() {
         winter: parseFloat(formData.winterSuitability),
       },
       weatherWarnings,
+      trailMeta,
     };
 
     try {
@@ -442,6 +463,102 @@ export default function AddLocation() {
                     placeholder="e.g. CAUTION: Carry 3L water"
                   />
                 </div>
+              </div>
+            </div>
+
+            <div className="vp-form-section">
+              <h2>04 / Trail Telemetry &amp; Access Permits</h2>
+              <div className="vp-form-row-3">
+                <div className="vp-field">
+                  <label htmlFor="meta-dist" className="vp-label">Distance (km)</label>
+                  <input
+                    id="meta-dist"
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    name="distanceKm"
+                    className="vp-input"
+                    value={formData.distanceKm}
+                    onChange={handleChange}
+                    placeholder="e.g. 4.5"
+                  />
+                </div>
+                <div className="vp-field">
+                  <label htmlFor="meta-elev" className="vp-label">Elevation Gain (m)</label>
+                  <input
+                    id="meta-elev"
+                    type="number"
+                    min="0"
+                    name="elevationGainM"
+                    className="vp-input"
+                    value={formData.elevationGainM}
+                    onChange={handleChange}
+                    placeholder="e.g. 420"
+                  />
+                </div>
+                <div className="vp-field">
+                  <label htmlFor="meta-dur" className="vp-label">Est. Duration (hrs)</label>
+                  <input
+                    id="meta-dur"
+                    type="number"
+                    step="0.5"
+                    min="0.25"
+                    name="durationHours"
+                    className="vp-input"
+                    value={formData.durationHours}
+                    onChange={handleChange}
+                    placeholder="e.g. 3.5"
+                  />
+                </div>
+              </div>
+
+              <div className="vp-form-row-2">
+                <div className="vp-field">
+                  <label htmlFor="meta-permit" className="vp-label">Forest / Heritage Permit</label>
+                  <select
+                    id="meta-permit"
+                    name="permitRequired"
+                    className="vp-select"
+                    value={formData.permitRequired}
+                    onChange={handleChange}
+                  >
+                    <option value="none">No permit required</option>
+                    <option value="aranya-vihara">Aranya Vihara (Karnataka EcoTourism)</option>
+                    <option value="local-forest-checkpost">Local Forest Checkpost</option>
+                    <option value="asi-ticket">ASI Heritage Ticket</option>
+                  </select>
+                </div>
+                <div className="vp-field">
+                  <label htmlFor="meta-timings" className="vp-label">Entry Timings / Cutoff</label>
+                  <input
+                    id="meta-timings"
+                    type="text"
+                    name="entryTimings"
+                    className="vp-input"
+                    value={formData.entryTimings}
+                    onChange={handleChange}
+                    placeholder="e.g. 06:00 AM – 09:30 AM entry cutoff"
+                  />
+                </div>
+              </div>
+
+              <div className="vp-form-row-2">
+                <label className="vp-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={formData.parkingAvailable}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, parkingAvailable: e.target.checked }))}
+                  />
+                  Parking available near trailhead
+                </label>
+                <label className="vp-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={formData.waterSource}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, waterSource: e.target.checked }))}
+                  />
+                  Drinking water available on site
+                </label>
               </div>
             </div>
 

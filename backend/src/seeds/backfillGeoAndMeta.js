@@ -1,6 +1,6 @@
 /**
  * Idempotent non-destructive backfill script to populate `geo` (GeoJSON Point)
- * and any missing default metadata on existing Location documents without deleting data.
+ * and curated `trailMeta` on existing Location documents without deleting data.
  *
  * Usage: cd backend && node src/seeds/backfillGeoAndMeta.js
  */
@@ -8,6 +8,7 @@ require('dotenv').config();
 const mongoose = require('mongoose');
 const connectDB = require('../config/db');
 const { Location } = require('../models');
+const { BANGALORE_TRAIL_META } = require('./trailMetaCatalog');
 
 const runBackfill = async () => {
   try {
@@ -25,6 +26,13 @@ const runBackfill = async () => {
         loc.geo = { type: 'Point', coordinates: [loc.lng, loc.lat] };
         dirty = true;
       }
+
+      const catalogMeta = BANGALORE_TRAIL_META[loc.name];
+      if (catalogMeta && (!loc.trailMeta || !loc.trailMeta.distanceKm)) {
+        loc.trailMeta = catalogMeta;
+        dirty = true;
+      }
+
       if (dirty) {
         await loc.save();
         updatedCount += 1;

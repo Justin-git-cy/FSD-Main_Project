@@ -31,6 +31,7 @@ import {
 } from '../hooks/useViewPointQueries';
 import { useReveal } from '../engine';
 import StarRating from '../components/StarRating';
+import TrailMetaBadges from '../components/TrailMetaBadges';
 import FieldMap from '../components/map/FieldMap';
 import DossierGallery from '../components/dossier/DossierGallery';
 import ReviewLedger from '../components/dossier/ReviewLedger';
@@ -344,6 +345,7 @@ export default function LocationDetail() {
             </span>
             <h2 className="vp-section-title">Field Notes &amp; Terrain</h2>
             <p className="vp-dossier-lead" style={{ marginTop: 14 }}>{location.description}</p>
+            <TrailMetaBadges trailMeta={location.trailMeta} />
 
             {activeWeatherWarning && (
               <div

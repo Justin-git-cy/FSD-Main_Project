@@ -93,6 +93,25 @@ const locationSchema = new mongoose.Schema(
       of: String,
       default: {},
     },
+    trailMeta: {
+      distanceKm: { type: Number, min: 0, max: 100 },
+      elevationGainM: { type: Number, min: 0, max: 5000 },
+      durationHours: { type: Number, min: 0.25, max: 48 },
+      trailType: {
+        type: String,
+        enum: ['out-and-back', 'loop', 'point-to-point', 'site-visit'],
+        default: 'out-and-back',
+      },
+      permitRequired: {
+        type: String,
+        enum: ['none', 'aranya-vihara', 'asi-ticket', 'local-forest-checkpost'],
+        default: 'none',
+      },
+      permitUrl: { type: String, trim: true, default: '' },
+      entryTimings: { type: String, trim: true, maxlength: 120, default: '' },
+      parkingAvailable: { type: Boolean, default: true },
+      waterSource: { type: Boolean, default: false },
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
