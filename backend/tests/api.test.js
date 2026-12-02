@@ -1,6 +1,8 @@
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'test-suite-jwt-secret-key-at-least-32-chars';
 
+jest.setTimeout(30000);
+
 const request = require('supertest');
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');

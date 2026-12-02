@@ -32,14 +32,12 @@ test.describe('ViewPoint Critical User Journeys', () => {
   test('2. Switching WeatherSimulator to Monsoon Rain triggers Savandurga hazard alert', async ({ page }) => {
     await page.goto('/recommendations');
     const savCard = page.getByText('Savandurga Monolith Trek');
-    await savCard.scrollIntoViewIfNeeded();
     await expect(savCard).toBeVisible();
 
     await page.getByLabel('Simulated season').selectOption('monsoon');
     await page.getByLabel('Simulated weather').selectOption('rainy');
 
     const warning = page.getByText(/steep granite surface becomes extremely slick/i);
-    await warning.scrollIntoViewIfNeeded();
     await expect(warning).toBeVisible();
   });
 

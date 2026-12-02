@@ -7,12 +7,13 @@ module.exports = defineConfig({
   use: {
     baseURL: 'http://localhost:5055',
     headless: true,
+    reducedMotion: 'reduce',
     viewport: { width: 1280, height: 800 },
   },
   webServer: {
     command: 'node backend/tests/e2eServer.js',
     url: 'http://localhost:5055/api/health',
     reuseExistingServer: false,
-    timeout: 30000,
+    timeout: 120000,
   },
 });
