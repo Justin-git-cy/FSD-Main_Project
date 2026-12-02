@@ -1,4 +1,4 @@
-import { apiRequest, getAuthToken } from './api';
+import { apiRequest } from './api';
 
 const DEFAULT_FALLBACK_IMAGE =
   'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=800&q=80';
@@ -293,16 +293,16 @@ export const cachePreferencesLocally = (preferences) => {
 export const savePreferences = async (preferences) => {
   const merged = cachePreferencesLocally(preferences);
 
-  if (getAuthToken()) {
-    try {
-      const json = await apiRequest('/users/me/preferences', {
-        method: 'PUT',
-        body: merged,
-      });
-      if (json?.data) {
-        return cachePreferencesLocally(json.data);
-      }
-    } catch (err) {
+  try {
+    const json = await apiRequest('/users/me/preferences', {
+      method: 'PUT',
+      body: merged,
+    });
+    if (json?.data) {
+      return cachePreferencesLocally(json.data);
+    }
+  } catch (err) {
+    if (err.status && err.status !== 401) {
       console.warn('Could not sync preferences to server:', err.message);
     }
   }

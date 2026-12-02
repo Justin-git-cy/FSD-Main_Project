@@ -107,7 +107,7 @@ exports.register = asyncHandler(async (req, res) => {
   res.status(201).json(
     new ApiResponse(
       201,
-      { user: formatUserResponse(user), token },
+      { user: formatUserResponse(user) },
       'Account created successfully'
     )
   );
@@ -149,7 +149,7 @@ exports.login = asyncHandler(async (req, res) => {
   res.status(200).json(
     new ApiResponse(
       200,
-      { user: formatUserResponse(user), token },
+      { user: formatUserResponse(user) },
       'Signed in successfully'
     )
   );
@@ -237,7 +237,7 @@ exports.googleAuth = asyncHandler(async (req, res) => {
   res.status(200).json(
     new ApiResponse(
       200,
-      { user: formatUserResponse(user), token },
+      { user: formatUserResponse(user) },
       'Signed in with Google successfully'
     )
   );

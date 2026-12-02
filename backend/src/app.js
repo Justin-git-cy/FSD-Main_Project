@@ -11,6 +11,7 @@ const mongoose = require('mongoose');
 const config = require('./config');
 const routes = require('./routes');
 const errorHandler = require('./middleware/errorHandler');
+const { csrfOriginCheck } = require('./middleware/auth');
 
 const app = express();
 
@@ -83,6 +84,7 @@ app.get('/api/health', (_req, res) => {
 });
 
 // ─── API Routes ──────────────────────────────────────────────
+app.use('/api', csrfOriginCheck);
 app.use('/api', routes);
 
 // ─── Production Frontend Static Serving ──────────────────────

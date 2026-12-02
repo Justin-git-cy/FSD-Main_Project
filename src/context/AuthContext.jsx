@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiRequest, clearAuthToken, getAuthToken, setAuthToken } from '../utils/api';
+import { apiRequest } from '../utils/api';
 import { cachePreferencesLocally, toggleSavedLocation as apiToggleSaved } from '../utils/storage';
 
 const AuthContext = createContext();
@@ -51,19 +51,12 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const refreshUser = useCallback(async () => {
-    if (!getAuthToken()) {
-      setUser(null);
-      setAuthLoading(false);
-      return null;
-    }
-
     try {
       const json = await apiRequest('/auth/me');
       const hydrated = hydrateUser(json.data);
       setAuthLoading(false);
       return hydrated;
     } catch {
-      clearAuthToken();
       setUser(null);
       setAuthLoading(false);
       return null;
@@ -85,7 +78,6 @@ export const AuthProvider = ({ children }) => {
       method: 'POST',
       body: { identifier, password },
     });
-    setAuthToken(json.data.token);
     return hydrateUser(json.data.user);
   };
 
@@ -94,7 +86,6 @@ export const AuthProvider = ({ children }) => {
       method: 'POST',
       body: { fullName, username, email, password },
     });
-    setAuthToken(json.data.token);
     return hydrateUser(json.data.user);
   };
 
@@ -103,7 +94,6 @@ export const AuthProvider = ({ children }) => {
       method: 'POST',
       body: { credential },
     });
-    setAuthToken(json.data.token);
     return hydrateUser(json.data.user);
   };
 
@@ -113,7 +103,6 @@ export const AuthProvider = ({ children }) => {
     } catch {
       // ignore network error on sign out
     }
-    clearAuthToken();
     setUser(null);
   };
 

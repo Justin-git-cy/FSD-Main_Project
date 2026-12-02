@@ -61,16 +61,23 @@ const SAMPLE_RUINS = normalizeLocation({
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
-  global.fetch = jest.fn(() =>
-    Promise.resolve({
+  global.fetch = jest.fn((url) => {
+    if (String(url).includes('/auth/me')) {
+      return Promise.resolve({
+        ok: false,
+        status: 401,
+        json: () => Promise.resolve({ success: false, message: 'Not authenticated' }),
+      });
+    }
+    return Promise.resolve({
       ok: true,
       json: () =>
         Promise.resolve({
           success: true,
           data: { season: 'winter', weather: 'sunny', temperature: '24°C', live: true },
         }),
-    })
-  );
+    });
+  });
 });
 
 afterEach(() => {

@@ -3,26 +3,12 @@ export const API_BASE =
   process.env.REACT_APP_API_URL ||
   (process.env.NODE_ENV === 'production' ? '/api' : 'http://localhost:5000/api');
 
-const TOKEN_KEY = 'viewpoint_auth_token';
-
-export const getAuthToken = () => {
-  try {
-    return localStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
-};
-
-export const setAuthToken = (token) => {
-  try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
-  } catch {
-    // ignore storage errors
-  }
-};
-
-export const clearAuthToken = () => setAuthToken(null);
+// Purge any legacy token left over from earlier client-storage auth versions
+try {
+  localStorage.removeItem('viewpoint_auth_token');
+} catch {
+  // ignore storage errors
+}
 
 export class ApiClientError extends Error {
   constructor(message, status = 500, data = null) {
@@ -35,12 +21,10 @@ export class ApiClientError extends Error {
 
 export const apiRequest = async (path, options = {}) => {
   const { method = 'GET', body, headers = {}, signal } = options;
-  const token = getAuthToken();
 
   const finalHeaders = {
     Accept: 'application/json',
     ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...headers,
   };
 
@@ -68,8 +52,7 @@ export const apiRequest = async (path, options = {}) => {
   }
 
   if (!response.ok) {
-    if (response.status === 401 && token && !path.startsWith('/auth/login')) {
-      clearAuthToken();
+    if (response.status === 401 && !path.startsWith('/auth/')) {
       window.dispatchEvent(new CustomEvent('authExpired'));
     }
     throw new ApiClientError(

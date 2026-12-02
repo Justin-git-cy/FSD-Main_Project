@@ -15,7 +15,7 @@ const setAuthCookie = (res, token) => {
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,
     secure: config.nodeEnv === 'production',
-    sameSite: config.nodeEnv === 'production' ? 'none' : 'lax',
+    sameSite: config.crossSiteCookies ? 'none' : 'lax',
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
   });
 };
@@ -24,8 +24,42 @@ const clearAuthCookie = (res) => {
   res.clearCookie(COOKIE_NAME, {
     httpOnly: true,
     secure: config.nodeEnv === 'production',
-    sameSite: config.nodeEnv === 'production' ? 'none' : 'lax',
+    sameSite: config.crossSiteCookies ? 'none' : 'lax',
   });
+};
+
+const isAllowedOrigin = (rawHeader) => {
+  if (!rawHeader) return true;
+  let origin;
+  try {
+    origin = new URL(rawHeader).origin;
+  } catch {
+    return false;
+  }
+  if (config.clientUrls.includes(origin)) return true;
+  if (config.nodeEnv !== 'production') {
+    return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+  }
+  return false;
+};
+
+/**
+ * Guards cookie-authenticated state-changing endpoints against cross-site request forgery
+ * by validating Origin / Referer headers when supplied by browsers.
+ */
+const csrfOriginCheck = (req, _res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+
+  const origin = req.headers.origin;
+  const referer = req.headers.referer;
+
+  if (origin && !isAllowedOrigin(origin)) {
+    return next(new ApiError(403, 'Cross-site request blocked by CSRF origin policy.'));
+  }
+  if (!origin && referer && !isAllowedOrigin(referer)) {
+    return next(new ApiError(403, 'Cross-site request blocked by CSRF referer policy.'));
+  }
+  return next();
 };
 
 const extractToken = (req) => {
@@ -101,6 +135,7 @@ module.exports = {
   signToken,
   setAuthCookie,
   clearAuthCookie,
+  csrfOriginCheck,
   protect,
   optionalAuth,
   requireRole,
