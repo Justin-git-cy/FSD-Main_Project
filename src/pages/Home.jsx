@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  ArrowRight, ArrowUpRight, Check, ChevronDown, Compass, Footprints,
+  ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, Compass, Footprints,
   MapPin, ShieldCheck, Sparkles, Star, Sun, CloudRain, CloudFog, Cloud,
   Trees, Wind
 } from 'lucide-react';
