@@ -10,13 +10,20 @@ import {
 } from '../utils/storage';
 import { calculateDistance, getActiveWeatherWarning } from '../utils/scoring';
 import {
+  buildGoogleMapsDirectionsUrl,
+  fetchRoadRoute,
+  formatDuration,
+} from '../utils/routing';
+import {
   ArrowUpRight,
   Award,
   Bookmark,
   CheckCircle,
   Compass,
   List,
+  LocateFixed,
   Map as MapIcon,
+  Navigation,
   RotateCcw,
   Search,
   ShieldAlert,
@@ -48,7 +55,41 @@ export default function Explore() {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markersRef = useRef({});
-  const [prefs, setPrefs] = useState(() => getPreferences());
+  const userMarkerRef = useRef(null);
+  const routeLayerRef = useRef(null);
+  const [userOrigin, setUserOrigin] = useState(() => ({
+    ...getPreferences().currentLocation,
+    source: 'saved',
+  }));
+  const [locatingGps, setLocatingGps] = useState(false);
+  const [routeInfo, setRouteInfo] = useState(null);
+  const [routeLoading, setRouteLoading] = useState(false);
+  const [showSteps, setShowSteps] = useState(false);
+
+  const detectLiveLocation = useCallback((flyToUser = false) => {
+    if (!navigator.geolocation) return;
+    setLocatingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const next = {
+          lat: Number(pos.coords.latitude.toFixed(5)),
+          lng: Number(pos.coords.longitude.toFixed(5)),
+          source: 'live',
+        };
+        setUserOrigin(next);
+        setLocatingGps(false);
+        if (flyToUser && mapInstanceRef.current) {
+          mapInstanceRef.current.flyTo([next.lat, next.lng], 12, { duration: 0.9 });
+        }
+      },
+      () => setLocatingGps(false),
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+    );
+  }, []);
+
+  useEffect(() => {
+    detectLiveLocation(false);
+  }, [detectLiveLocation]);
 
   const loadLocations = useCallback(() => {
     setErrorMsg('');
@@ -66,7 +107,10 @@ export default function Explore() {
   useEffect(() => {
     loadLocations();
     const syncWeather = () => setClimate(getWeather());
-    const syncPrefs = () => setPrefs(getPreferences());
+    const syncPrefs = () =>
+      setUserOrigin((prev) =>
+        prev.source === 'saved' ? { ...getPreferences().currentLocation, source: 'saved' } : prev
+      );
     window.addEventListener('storage', loadLocations);
     window.addEventListener('locationsUpdated', loadLocations);
     window.addEventListener('weatherChanged', syncWeather);
@@ -84,12 +128,7 @@ export default function Explore() {
       ...loc,
       distanceKm:
         Math.round(
-          calculateDistance(
-            prefs.currentLocation.lat,
-            prefs.currentLocation.lng,
-            loc.lat,
-            loc.lng
-          ) * 10
+          calculateDistance(userOrigin.lat, userOrigin.lng, loc.lat, loc.lng) * 10
         ) / 10,
     }));
 
@@ -117,7 +156,7 @@ export default function Explore() {
     });
 
     return result;
-  }, [locations, searchQuery, categoryFilter, statusFilter, sortBy, prefs]);
+  }, [locations, searchQuery, categoryFilter, statusFilter, sortBy, userOrigin]);
 
   // Initialize Leaflet Map
   useEffect(() => {
@@ -127,6 +166,8 @@ export default function Explore() {
       mapInstanceRef.current.remove();
       mapInstanceRef.current = null;
       markersRef.current = {};
+      userMarkerRef.current = null;
+      routeLayerRef.current = null;
     }
 
     const map = window.L.map(mapContainerRef.current).setView([12.9716, 77.5946], 10);
@@ -137,6 +178,15 @@ export default function Explore() {
       attribution: '© OpenStreetMap contributors',
     }).addTo(map);
 
+    // Click empty map to move starting pin (Google Maps style origin picker)
+    map.on('click', (e) => {
+      setUserOrigin({
+        lat: Number(e.latlng.lat.toFixed(5)),
+        lng: Number(e.latlng.lng.toFixed(5)),
+        source: 'map',
+      });
+    });
+
     return () => {
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
@@ -144,6 +194,83 @@ export default function Explore() {
       }
     };
   }, []);
+
+  // Render live/custom user location marker
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !window.L) return;
+
+    if (userMarkerRef.current) {
+      map.removeLayer(userMarkerRef.current);
+    }
+
+    const userIcon = window.L.divIcon({
+      html: '<div class="vp-user-gps-dot"></div>',
+      className: 'vp-user-gps-icon',
+      iconSize: [16, 16],
+      iconAnchor: [8, 8],
+    });
+
+    const label =
+      userOrigin.source === 'live'
+        ? 'Your live location'
+        : userOrigin.source === 'map'
+          ? 'Custom start pin (click map to move)'
+          : 'Saved start anchor';
+
+    userMarkerRef.current = window.L.marker([userOrigin.lat, userOrigin.lng], {
+      icon: userIcon,
+      zIndexOffset: 900,
+    })
+      .addTo(map)
+      .bindTooltip(label, { direction: 'top', offset: [0, -10], className: 'custom-map-tooltip' });
+  }, [userOrigin]);
+
+  // Draw road route from userOrigin to selectedLoc
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (routeLayerRef.current && map) {
+      map.removeLayer(routeLayerRef.current);
+      routeLayerRef.current = null;
+    }
+
+    if (!selectedLoc || !map || !window.L) {
+      setRouteInfo(null);
+      setRouteLoading(false);
+      setShowSteps(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    setRouteLoading(true);
+    setShowSteps(false);
+
+    fetchRoadRoute(userOrigin, selectedLoc, controller.signal)
+      .then((route) => {
+        if (!mapInstanceRef.current || controller.signal.aborted) return;
+        setRouteInfo(route);
+        setRouteLoading(false);
+
+        const polyline = window.L.polyline(route.coords, {
+          color: '#2563eb',
+          weight: 5,
+          opacity: 0.88,
+          dashArray: route.isFallback ? '8, 8' : undefined,
+        }).addTo(mapInstanceRef.current);
+
+        routeLayerRef.current = polyline;
+        mapInstanceRef.current.fitBounds(polyline.getBounds(), {
+          paddingTopLeft: [40, 60],
+          paddingBottomRight: [40, 220],
+          maxZoom: 13,
+        });
+      })
+      .catch((err) => {
+        if (err.name !== 'AbortError') setRouteLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [selectedLoc, userOrigin]);
 
   // Refresh map size when toggling mobile view
   useEffect(() => {
@@ -453,6 +580,15 @@ export default function Explore() {
               <span className="vp-legend-dot" style={{ background: '#da805d' }} /> Ruins
             </span>
           </div>
+          <button
+            type="button"
+            className={`vp-map-reset-btn${userOrigin.source === 'live' ? ' is-live' : ''}`}
+            onClick={() => detectLiveLocation(true)}
+            disabled={locatingGps}
+          >
+            <LocateFixed size={13} aria-hidden="true" />
+            {locatingGps ? 'Locating...' : userOrigin.source === 'live' ? 'Live GPS' : 'My Location'}
+          </button>
           <button type="button" className="vp-map-reset-btn" onClick={handleResetView}>
             <RotateCcw size={13} aria-hidden="true" /> Reset Atlas
           </button>
@@ -500,6 +636,57 @@ export default function Explore() {
             </div>
 
             <p className="vp-overlay-desc">{selectedLoc.description}</p>
+
+            <div className="vp-route-strip" aria-live="polite">
+              <div className="vp-route-summary">
+                <span className="vp-route-metrics">
+                  <Navigation size={14} aria-hidden="true" />
+                  {routeLoading
+                    ? 'Calculating road route...'
+                    : routeInfo
+                      ? `${routeInfo.distanceKm} km · ${formatDuration(routeInfo.durationMin)}${routeInfo.isFallback ? ' (est.)' : ''}`
+                      : 'Select start point on map'}
+                </span>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  {routeInfo?.steps?.length > 0 && (
+                    <button
+                      type="button"
+                      className="vp-upvote-btn"
+                      style={{ minHeight: 28, padding: '3px 8px', fontSize: 11 }}
+                      onClick={() => setShowSteps((s) => !s)}
+                    >
+                      {showSteps ? 'Hide steps' : `Steps (${routeInfo.steps.length})`}
+                    </button>
+                  )}
+                  <a
+                    href={buildGoogleMapsDirectionsUrl(userOrigin, selectedLoc)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="vp-btn-dark"
+                    style={{ minHeight: 28, padding: '3px 9px', fontSize: 11 }}
+                  >
+                    Google Maps <ArrowUpRight size={12} aria-hidden="true" />
+                  </a>
+                </div>
+              </div>
+              <span style={{ fontSize: 11, color: 'var(--vp-muted)' }}>
+                {userOrigin.source === 'live'
+                  ? 'From your live GPS · Click anywhere on map to change start'
+                  : userOrigin.source === 'map'
+                    ? 'From custom map pin · Click My Location for live GPS'
+                    : 'From saved anchor · Click My Location or map to update start'}
+              </span>
+              {showSteps && routeInfo?.steps?.length > 0 && (
+                <ol className="vp-route-steps" data-lenis-prevent>
+                  {routeInfo.steps.map((step, i) => (
+                    <li key={`${step.instruction}-${i}`}>
+                      {step.instruction}
+                      {step.distanceKm > 0 ? ` (${step.distanceKm} km)` : ''}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
 
             {activeWarning && (
               <div className="vp-alert vp-alert--warn" style={{ padding: '8px 11px', fontSize: 12 }}>

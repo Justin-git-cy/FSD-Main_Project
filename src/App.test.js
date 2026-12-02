@@ -8,6 +8,11 @@ import {
   rankLocations,
 } from './utils/scoring';
 import { normalizeLocation } from './utils/storage';
+import {
+  buildGoogleMapsDirectionsUrl,
+  fetchRoadRoute,
+  formatDuration,
+} from './utils/routing';
 import { AuthProvider } from './context/AuthContext';
 import Navbar from './components/Navbar';
 
@@ -168,5 +173,54 @@ describe('ViewPoint Functional Verification Suite', () => {
     fireEvent.click(lightToggleBtn);
     expect(document.documentElement.classList.contains('dark')).toBe(false);
     expect(localStorage.getItem('viewpoint_theme')).toBe('light');
+  });
+
+  test('Road routing parses OSRM geometry/steps, formats duration, and falls back when offline', async () => {
+    expect(formatDuration(45)).toBe('45 min');
+    expect(formatDuration(78)).toBe('1 hr 18 min');
+    expect(
+      buildGoogleMapsDirectionsUrl({ lat: 12.97, lng: 77.6 }, { lat: 12.91, lng: 77.29 })
+    ).toContain('origin=12.97,77.6&destination=12.91,77.29');
+
+    global.fetch = jest.fn(() =>
+      Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            routes: [
+              {
+                distance: 42300,
+                duration: 4320,
+                geometry: {
+                  coordinates: [
+                    [77.6, 12.97],
+                    [77.29, 12.91],
+                  ],
+                },
+                legs: [
+                  {
+                    steps: [
+                      { distance: 1200, name: 'Mysore Rd', maneuver: { type: 'depart', modifier: 'west' } },
+                      { distance: 0, name: '', maneuver: { type: 'arrive' } },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }),
+      })
+    );
+
+    const route = await fetchRoadRoute({ lat: 12.97, lng: 77.6 }, { lat: 12.91, lng: 77.29 });
+    expect(route.isFallback).toBe(false);
+    expect(route.distanceKm).toBe(42.3);
+    expect(route.durationMin).toBe(72);
+    expect(route.coords[0]).toEqual([12.97, 77.6]);
+    expect(route.steps).toHaveLength(2);
+
+    global.fetch = jest.fn(() => Promise.reject(new Error('offline')));
+    const fallback = await fetchRoadRoute({ lat: 12.97, lng: 77.6 }, { lat: 12.91, lng: 77.29 });
+    expect(fallback.isFallback).toBe(true);
+    expect(fallback.coords).toHaveLength(2);
   });
 });
