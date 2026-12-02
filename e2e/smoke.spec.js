@@ -8,7 +8,7 @@ test.describe('ViewPoint Critical User Journeys', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: /find the paths/i })).toBeVisible();
     await expect(page.getByText('Bangalore forgot.')).toBeVisible();
-    await expect(page.getByRole('link', { name: /explore the map/i })).toBeVisible();
+    await expect(page.locator('#main-content').getByRole('link', { name: /explore the map/i })).toBeVisible();
 
     for (const route of ['/trending', '/settings', '/preferences']) {
       await page.goto(route);

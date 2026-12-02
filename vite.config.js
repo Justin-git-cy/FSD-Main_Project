@@ -2,8 +2,22 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const sharedCjsToEsmPlugin = () => ({
+  name: 'shared-cjs-to-esm',
+  transform(code, id) {
+    if (/[\\/]shared[\\/]scoring\.js$/.test(id)) {
+      return {
+        code: code.replace(/module\.exports\s*=\s*\{/, 'export {'),
+        map: null,
+      };
+    }
+    return null;
+  },
+});
+
 export default defineConfig({
   plugins: [
+    sharedCjsToEsmPlugin(),
     react(),
     VitePWA({
       registerType: 'autoUpdate',
@@ -54,9 +68,6 @@ export default defineConfig({
   build: {
     outDir: 'build',
     emptyOutDir: true,
-    commonjsOptions: {
-      include: [/shared/, /node_modules/],
-    },
   },
   test: {
     environment: 'jsdom',

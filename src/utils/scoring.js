@@ -1,8 +1,6 @@
-import scoring from '../../shared/scoring';
-
-export const {
+export {
   calculateDistance,
   getActiveWeatherWarning,
   calculateLocationScore,
   rankLocations,
-} = scoring;
+} from '../../shared/scoring';
