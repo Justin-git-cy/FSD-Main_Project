@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowDown, ArrowRight, ArrowUpRight, Check, ChevronDown, Compass, Footprints,
   MapPin, ShieldCheck, Sparkles, Star, Sun, CloudRain, CloudFog, Cloud,
   Trees, Wind
 } from 'lucide-react';
-import { fetchLocations, getCategories, getPreferences, getWeather, setWeather, upvoteLocation } from '../utils/storage';
-import { INITIAL_LOCATIONS } from '../utils/db';
+import { useAuth } from '../context/AuthContext';
+import { fetchCategories, fetchLocations, getPreferences, getWeather, setWeather, upvoteLocation } from '../utils/storage';
 import { rankLocations } from '../utils/scoring';
 import { ease, idle, isTouch, onScroll, prefersReducedMotion } from '../engine';
 import { gsap } from 'gsap';
@@ -41,33 +41,33 @@ const weatherOptions = [
 const STORY_PLACES = [
   {
     matchName: 'Savandurga',
-    fallbackId: 'loc_savandurga',
+    fallbackId: 'savandurga',
     title: 'The granite opens up.',
     place: 'Savandurga Monolith Trek',
     coords: '12° 54′ N / 77° 17′ E · 1226m',
     note: 'A broad rock face, an exposed climb, and a long view over the Arkavathi basin. Go when the stone is dry, and give the midday heat a wide berth.',
     marker: '01 / OPEN COUNTRY',
-    image: INITIAL_LOCATIONS.find((place) => place.id === 'loc_savandurga')?.images[0],
+    image: 'https://images.unsplash.com/photo-1609137144814-7e3e4a9ba140?auto=format&fit=crop&w=800&q=80',
   },
   {
     matchName: 'Turahalli',
-    fallbackId: 'loc_turahalli',
+    fallbackId: 'turahalli',
     title: 'The canopy closes in.',
     place: 'Turahalli Forest',
     coords: '12° 53′ N / 77° 32′ E · 890m',
     note: 'A pocket of scrub forest and granite boulders at the city’s southern edge. Stay on established paths and leave room for the forest to stay quiet.',
     marker: '02 / UNDER THE CANOPY',
-    image: INITIAL_LOCATIONS.find((place) => place.id === 'loc_turahalli')?.images[0],
+    image: 'https://images.unsplash.com/photo-1513836279014-a89f7a76ae86?auto=format&fit=crop&w=800&q=80',
   },
   {
     matchName: 'Skandagiri',
-    fallbackId: 'loc_skandagiri',
+    fallbackId: 'skandagiri',
     title: 'Old walls meet first light.',
     place: 'Skandagiri Night Trek',
     coords: '13° 25′ N / 77° 40′ E · 1450m',
     note: 'Stone gateways and Tipu-era fort remains above the Chikkaballapur plains. Low cloud can erase familiar landmarks, so keep to the known route.',
     marker: '03 / FORT ABOVE THE CLOUDS',
-    image: INITIAL_LOCATIONS.find((place) => place.id === 'loc_skandagiri')?.images[0],
+    image: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=800&q=80',
   },
 ];
 
@@ -302,6 +302,8 @@ function TrailStory({ locations }) {
 }
 
 export default function Home() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
   const pageRef = useRef(null);
   const heroRef = useRef(null);
   const heroMapTiltRef = useRef(null);
@@ -314,19 +316,22 @@ export default function Home() {
   const [locations, setLocations] = useState([]);
   const [categoryCount, setCategoryCount] = useState(3);
   const [category, setCategory] = useState('all');
-  const [climate, setClimate] = useState({ season: 'winter', weather: 'sunny', temperature: '24°C' });
-  const [season, setSeason] = useState('winter');
+  const [climate, setClimate] = useState(() => getWeather());
+  const [season, setSeason] = useState(() => getWeather().season || 'winter');
 
   const syncLocations = useCallback(() => {
-    fetchLocations().then((locs) => {
-      setLocations(locs.filter((location) => location.verificationStatus === 'verified'));
-    });
+    fetchLocations({ status: 'verified' })
+      .then((locs) => setLocations(locs))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
     syncLocations();
-    const cats = getCategories();
-    if (cats.length > 0) setCategoryCount(cats.length);
+    fetchCategories()
+      .then((cats) => {
+        if (cats.length > 0) setCategoryCount(cats.length);
+      })
+      .catch(() => {});
 
     const syncClimate = () => {
       const current = getWeather();
@@ -334,11 +339,9 @@ export default function Home() {
       setSeason(current.season || 'winter');
     };
     syncClimate();
-    window.addEventListener('storage', syncLocations);
     window.addEventListener('locationsUpdated', syncLocations);
     window.addEventListener('weatherChanged', syncClimate);
     return () => {
-      window.removeEventListener('storage', syncLocations);
       window.removeEventListener('locationsUpdated', syncLocations);
       window.removeEventListener('weatherChanged', syncClimate);
     };
@@ -600,8 +603,16 @@ export default function Home() {
   };
 
   const handleUpvote = async (id) => {
-    await upvoteLocation(id);
-    syncLocations();
+    if (!user) {
+      navigate('/login', { state: { from: '/' } });
+      return;
+    }
+    try {
+      await upvoteLocation(id);
+      syncLocations();
+    } catch {
+      // handled by api client
+    }
   };
 
   const weatherWarning =
@@ -616,7 +627,8 @@ export default function Home() {
   const wordStatement = 'A quieter way to get out there.';
   const heroPhoto =
     locations.find((p) => p.name.toLowerCase().includes('savandurga'))?.images?.[0] ||
-    INITIAL_LOCATIONS.find((place) => place.id === 'loc_savandurga')?.images[0];
+    locations[0]?.images?.[0] ||
+    'https://images.unsplash.com/photo-1609137144814-7e3e4a9ba140?auto=format&fit=crop&w=800&q=80';
 
   return (
     <div className="viewpoint-home" ref={pageRef}>
@@ -942,11 +954,11 @@ export default function Home() {
 
         <div className="process-telemetry" aria-label="Community field statistics">
           <div className="process-stat">
-            <strong>{locations.length || 20}</strong>
+            <strong>{locations.length}</strong>
             <span>Verified spots mapped</span>
           </div>
           <div className="process-stat">
-            <strong>{totalUpvotes || 1200}</strong>
+            <strong>{totalUpvotes}</strong>
             <span>Community upvotes</span>
           </div>
           <div className="process-stat">

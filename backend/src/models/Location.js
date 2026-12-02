@@ -6,10 +6,13 @@ const locationSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Location name is required'],
       trim: true,
+      maxlength: [120, 'Location name cannot exceed 120 characters'],
     },
     description: {
       type: String,
       required: [true, 'Description is required'],
+      trim: true,
+      maxlength: [2000, 'Description cannot exceed 2000 characters'],
     },
     category: {
       type: mongoose.Schema.Types.ObjectId,
@@ -24,16 +27,25 @@ const locationSchema = new mongoose.Schema(
     lat: {
       type: Number,
       required: [true, 'Latitude is required'],
+      min: -90,
+      max: 90,
     },
     lng: {
       type: Number,
       required: [true, 'Longitude is required'],
+      min: -180,
+      max: 180,
     },
     rating: {
       type: Number,
       default: 4.0,
       min: 0,
       max: 5,
+    },
+    reviewCount: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
     verificationStatus: {
       type: String,
@@ -43,7 +55,14 @@ const locationSchema = new mongoose.Schema(
     upvotes: {
       type: Number,
       default: 0,
+      min: 0,
     },
+    upvotedBy: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
     images: {
       type: [String],
       default: [],
@@ -74,12 +93,12 @@ const locationSchema = new mongoose.Schema(
   }
 );
 
-// Index for geo queries and text search
+// Index for geo queries, filtering, and text search
 locationSchema.index({ lat: 1, lng: 1 });
+locationSchema.index({ verificationStatus: 1, upvotes: -1 });
 locationSchema.index({ name: 'text', description: 'text' });
 
 locationSchema.set('toJSON', { virtuals: true });
 locationSchema.set('toObject', { virtuals: true });
 
 module.exports = mongoose.model('Location', locationSchema);
-

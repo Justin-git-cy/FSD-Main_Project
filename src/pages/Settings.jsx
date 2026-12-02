@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Crosshair,
   MapPin,
   Navigation,
   Save,
@@ -8,16 +9,16 @@ import {
   ShieldCheck,
   Sliders,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import {
   fetchLocations,
-  getActiveUser,
   getPreferences,
   savePreferences,
 } from '../utils/storage';
 import { calculateDistance } from '../utils/scoring';
 import './Calibration.css';
 
-const MOCK_COORDS = [
+const BANGALORE_ANCHORS = [
   { name: 'Bangalore Center (MG Road)', lat: 12.974, lng: 77.601 },
   { name: 'Whitefield (East Bangalore)', lat: 12.9698, lng: 77.7499 },
   { name: 'Yelahanka (North Bangalore)', lat: 13.1007, lng: 77.5963 },
@@ -26,6 +27,7 @@ const MOCK_COORDS = [
 ];
 
 export default function Settings() {
+  const { user } = useAuth();
   const [preferences, setPrefs] = useState(getPreferences());
   const [locations, setLocations] = useState([]);
   const [latInput, setLatInput] = useState(String(getPreferences().currentLocation.lat));
@@ -42,7 +44,9 @@ export default function Settings() {
     setPrefs(activePrefs);
     setLatInput(String(activePrefs.currentLocation.lat));
     setLngInput(String(activePrefs.currentLocation.lng));
-    fetchLocations().then((locs) => setLocations(locs));
+    fetchLocations()
+      .then((locs) => setLocations(locs))
+      .catch(() => {});
   }, []);
 
   // Initialize Radius Visualization Map
@@ -78,12 +82,12 @@ export default function Settings() {
       weight: 2,
     }).addTo(map);
 
-    map.on('click', (e) => {
+    map.on('click', async (e) => {
       const nextLat = Number(e.latlng.lat.toFixed(4));
       const nextLng = Number(e.latlng.lng.toFixed(4));
       setLatInput(String(nextLat));
       setLngInput(String(nextLng));
-      const updated = savePreferences({
+      const updated = await savePreferences({
         ...getPreferences(),
         currentLocation: { lat: nextLat, lng: nextLng },
       });
@@ -128,10 +132,10 @@ export default function Settings() {
     setTimeout(() => setSuccessMsg(''), 3200);
   };
 
-  const handleSelectPredefined = (item) => {
+  const handleSelectPredefined = async (item) => {
     setLatInput(String(item.lat));
     setLngInput(String(item.lng));
-    const updated = savePreferences({
+    const updated = await savePreferences({
       ...preferences,
       currentLocation: { lat: item.lat, lng: item.lng },
     });
@@ -139,7 +143,31 @@ export default function Settings() {
     triggerNotice(`GPS anchor updated to ${item.name}.`);
   };
 
-  const handleSaveCustom = (e) => {
+  const handleUseBrowserGps = () => {
+    if (!navigator.geolocation) {
+      triggerNotice('Geolocation is not supported by your browser.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(4));
+        const lng = Number(pos.coords.longitude.toFixed(4));
+        setLatInput(String(lat));
+        setLngInput(String(lng));
+        const updated = await savePreferences({
+          ...preferences,
+          currentLocation: { lat, lng },
+        });
+        setPrefs(updated);
+        triggerNotice(`Live device GPS synced (${lat}° N, ${lng}° E).`);
+      },
+      () => {
+        triggerNotice('Location permission denied. Pick an anchor or click the map instead.');
+      }
+    );
+  };
+
+  const handleSaveCustom = async (e) => {
     e.preventDefault();
     const lat = parseFloat(latInput);
     const lng = parseFloat(lngInput);
@@ -147,7 +175,7 @@ export default function Settings() {
       triggerNotice('Please enter valid numeric latitude and longitude.');
       return;
     }
-    const updated = savePreferences({
+    const updated = await savePreferences({
       ...preferences,
       currentLocation: { lat, lng },
     });
@@ -155,14 +183,12 @@ export default function Settings() {
     triggerNotice('Custom coordinates saved to explorer settings.');
   };
 
-  const handleRadiusChange = (e) => {
+  const handleRadiusChange = async (e) => {
     const radius = parseInt(e.target.value, 10);
-    const updated = savePreferences({ ...preferences, searchRadius: radius });
+    const updated = await savePreferences({ ...preferences, searchRadius: radius });
     setPrefs(updated);
     triggerNotice(`Search boundary set to ${radius} km.`);
   };
-
-  const activeUser = getActiveUser();
 
   return (
     <div className="vp-page">
@@ -212,11 +238,21 @@ export default function Settings() {
           <div className="vp-cal-grid">
             <div className="vp-panel" style={{ display: 'grid', gap: 22 }}>
               <div>
-                <span className="vp-eyebrow vp-eyebrow--light">
-                  <Navigation size={13} aria-hidden="true" /> Preset Starting Anchors
-                </span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span className="vp-eyebrow vp-eyebrow--light">
+                    <Navigation size={13} aria-hidden="true" /> Starting Anchors
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleUseBrowserGps}
+                    className="vp-btn-secondary"
+                    style={{ minHeight: 34, padding: '4px 10px', fontSize: 12 }}
+                  >
+                    <Crosshair size={13} aria-hidden="true" /> Use Live GPS
+                  </button>
+                </div>
                 <div className="vp-preset-list">
-                  {MOCK_COORDS.map((item) => {
+                  {BANGALORE_ANCHORS.map((item) => {
                     const isSelected =
                       Math.abs(preferences.currentLocation.lat - item.lat) < 0.001 &&
                       Math.abs(preferences.currentLocation.lng - item.lng) < 0.001;
@@ -298,11 +334,11 @@ export default function Settings() {
                 <div>
                   <span className="vp-eyebrow vp-eyebrow--light">Active Account</span>
                   <p style={{ margin: '4px 0 0', fontSize: 14, fontWeight: 700 }}>
-                    {activeUser ? `@${activeUser.username} (${activeUser.role})` : 'Guest Explorer'}
+                    {user ? `@${user.username} (${user.role})` : 'Guest Explorer'}
                   </p>
                 </div>
-                <Link to={activeUser ? '/profile' : '/login'} className="vp-btn-secondary">
-                  {activeUser ? 'Open Profile' : 'Sign In'}
+                <Link to={user ? '/profile' : '/login'} className="vp-btn-secondary">
+                  {user ? 'Open Profile' : 'Sign In'}
                 </Link>
               </div>
             </div>

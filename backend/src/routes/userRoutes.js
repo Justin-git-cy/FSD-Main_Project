@@ -1,16 +1,18 @@
 const express = require('express');
 const router = express.Router();
 const {
-  getUsers,
   getUserById,
-  loginUser,
-  updateUser,
+  updateMe,
+  updateMyPreferences,
+  getSavedLocations,
+  toggleSavedLocation,
 } = require('../controllers/userController');
+const { protect } = require('../middleware/auth');
 
-router.get('/', getUsers);
+router.put('/me', protect, updateMe);
+router.put('/me/preferences', protect, updateMyPreferences);
+router.get('/me/saved', protect, getSavedLocations);
+router.post('/me/saved/:locationId', protect, toggleSavedLocation);
 router.get('/:id', getUserById);
-router.post('/login', loginUser);
-router.put('/:id', updateUser);
 
 module.exports = router;
-
