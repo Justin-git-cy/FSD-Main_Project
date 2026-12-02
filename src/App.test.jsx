@@ -183,7 +183,7 @@ describe('ViewPoint Functional Verification Suite', () => {
     expect(localStorage.getItem('viewpoint_theme')).toBe('light');
   });
 
-  test('Road routing parses OSRM geometry/steps, formats duration, and falls back when offline', async () => {
+  test('Road routing consumes /api/routing proxy response and falls back when offline', async () => {
     expect(formatDuration(45)).toBe('45 min');
     expect(formatDuration(78)).toBe('1 hr 18 min');
     expect(
@@ -195,26 +195,21 @@ describe('ViewPoint Functional Verification Suite', () => {
         ok: true,
         json: () =>
           Promise.resolve({
-            routes: [
-              {
-                distance: 42300,
-                duration: 4320,
-                geometry: {
-                  coordinates: [
-                    [77.6, 12.97],
-                    [77.29, 12.91],
-                  ],
-                },
-                legs: [
-                  {
-                    steps: [
-                      { distance: 1200, name: 'Mysore Rd', maneuver: { type: 'depart', modifier: 'west' } },
-                      { distance: 0, name: '', maneuver: { type: 'arrive' } },
-                    ],
-                  },
-                ],
-              },
-            ],
+            success: true,
+            data: {
+              coords: [
+                [12.97, 77.6],
+                [12.91, 77.29],
+              ],
+              distanceKm: 42.3,
+              durationMin: 72,
+              steps: [
+                { instruction: 'Head west on Mysore Rd', distanceKm: 1.2 },
+                { instruction: 'Arrive at destination', distanceKm: 0 },
+              ],
+              provider: 'osrm',
+              isFallback: false,
+            },
           }),
       })
     );
