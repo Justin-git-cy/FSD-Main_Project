@@ -186,11 +186,15 @@ exports.googleAuth = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'Google account did not provide a valid email address');
   }
 
+  if (payload.email_verified !== true) {
+    throw new ApiError(403, 'Google account email must be verified before signing in.');
+  }
+
   const googleId = payload.sub;
   const email = payload.email.toLowerCase();
   const fullName = payload.name || email.split('@')[0];
   const picture = payload.picture || '';
-  const emailVerified = Boolean(payload.email_verified);
+  const emailVerified = true;
 
   let user = await User.findOne({ $or: [{ googleId }, { email }] });
 
